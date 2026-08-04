@@ -1,0 +1,20 @@
+click==8.4.2
+cloudpickle==3.1.2
+dask==2026.7.1
+fsspec==2026.6.0
+iniconfig==2.3.0
+locket==1.0.0
+numpy @ file:///home/builder/.termux-build/python-numpy/src/dist/numpy-2.4.4-cp314-cp314-android_aarch64.whl#sha256=68ef31f0d8925d96da2b5e014c2c3d32a16dd68887329eeecb7f3a548222e24d
+packaging==26.2
+partd==1.4.2
+pluggy==1.6.0
+pydantic==1.10.26
+pydeps==3.0.6
+Pygments==2.20.0
+pytest==9.1.1
+PyYAML==6.0.3
+setuptools==83.0.0
+stdlib-list==0.12.0
+toolz==1.1.0
+typing_extensions==4.16.0
+wheel==0.47.0

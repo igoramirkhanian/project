@@ -1,0 +1,18 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# pytest cache
+.pytest_cache/
+
+# Virtual environment
+venv/
+.venv/
+
+# Pydroid/Termux temporary files
+*.log
+
+# OS files
+.DS_Store
+
+.coverage
