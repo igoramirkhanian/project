@@ -2,7 +2,7 @@
 
 1. Перейти в папку проекта:
 
-cd /storage/emulated/0/project_duble
+cd /storage/emulated/0/project
 
 2. Проверить форматирование кода:
 
