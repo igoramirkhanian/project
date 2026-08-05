@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from domain.distribution import DistributionLimiter
 from domain.distribution_calculator import DistributionCalculator
+from domain.participant import Participant
 
 
 class RecastService:
@@ -21,8 +22,13 @@ class RecastService:
 
         self.limiter = DistributionLimiter(max_percentage)
 
-    def execute(self, main_list: list[Decimal]) -> list[Decimal]:
+    def execute(
+        self,
+        participants: list[Participant],
+    ) -> list[Participant]:
 
-        calculated_values = self.calculator.calculate(main_list, self.scale_factor)
+        calculated_values = self.calculator.calculate(participants)
 
-        return self.limiter.apply_limits(main_list, calculated_values)
+        values = [item.value for item in calculated_values]
+
+        return self.limiter.apply_limits(participants, values)

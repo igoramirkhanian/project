@@ -2,11 +2,9 @@
 
 from decimal import ROUND_HALF_UP, Decimal
 
+from domain.participant import Participant
+
 MONEY_PLACES = Decimal("0.01")
-
-
-def to_decimal(value):
-    return Decimal(str(value))
 
 
 class DistributionLimiter:
@@ -14,15 +12,17 @@ class DistributionLimiter:
     def __init__(self, max_percentage=Decimal("0.25")):
         self.max_percentage = max_percentage
 
-    def apply_limits(self, main_list, calculated_values):
+    def apply_limits(
+        self,
+        participants: list[Participant],
+        calculated_values: list[Decimal],
+    ) -> list[Participant]:
 
-        main_list = [to_decimal(value) for value in main_list]
+        max_allowed = [
+            participant.value * self.max_percentage for participant in participants
+        ]
 
-        calculated_values = [to_decimal(value) for value in calculated_values]
-
-        max_allowed = [value * self.max_percentage for value in main_list]
-
-        limited_result = [
+        limited_values = [
             min(result, limit) for result, limit in zip(calculated_values, max_allowed)
         ]
 
@@ -34,7 +34,7 @@ class DistributionLimiter:
         remainder = sum(excess)
 
         remaining_capacity = [
-            limit - current for limit, current in zip(max_allowed, limited_result)
+            limit - current for limit, current in zip(max_allowed, limited_values)
         ]
 
         total_capacity = sum(remaining_capacity)
@@ -47,9 +47,12 @@ class DistributionLimiter:
 
                     share = remainder * capacity / total_capacity
 
-                    limited_result[i] += share
+                    limited_values[i] += share
 
         return [
-            value.quantize(MONEY_PLACES, rounding=ROUND_HALF_UP)
-            for value in limited_result
+            Participant(
+                id=participant.id,
+                value=value.quantize(MONEY_PLACES, rounding=ROUND_HALF_UP),
+            )
+            for participant, value in zip(participants, limited_values)
         ]
