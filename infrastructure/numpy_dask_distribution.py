@@ -5,17 +5,23 @@ from decimal import Decimal
 import numpy as np
 from dask import compute, delayed
 
+from domain.participant import Participant
+
 
 class NumpyDaskDistributionCalculator:
 
     def calculate(
-        self, main_list: list[Decimal], scale_factor: Decimal = Decimal("0.1")
-    ) -> list[Decimal]:
+        self,
+        participants: list[Participant],
+        scale_factor: Decimal = Decimal("0.1"),
+    ) -> list[Participant]:
 
-        if len(main_list) <= 3:
+        if len(participants) <= 3:
             raise ValueError("Input list must have more than 3 items")
 
-        float_list = [float(value) for value in main_list]
+        values = [participant.value for participant in participants]
+
+        float_list = [float(value) for value in values]
 
         input_array = np.array(float_list) * float(scale_factor)
 
@@ -36,9 +42,13 @@ class NumpyDaskDistributionCalculator:
 
         tasks = [process_index(i) for i in range(len(input_array))]
 
-        distributed_values_list = compute(*tasks)
+        distributed_values = compute(*tasks)
 
-        for index, values in enumerate(distributed_values_list):
+        for index, values in enumerate(distributed_values):
+
             result[: index + 1] += values
 
-        return [Decimal(str(value)) for value in result.tolist()]
+        return [
+            Participant(id=participant.id, value=Decimal(str(value)))
+            for participant, value in zip(participants, result.tolist())
+        ]
