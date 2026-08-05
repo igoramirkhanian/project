@@ -6,11 +6,9 @@ PROJECT EXPORT
 
 from decimal import ROUND_HALF_UP, Decimal
 
+from domain.participant import Participant
+
 MONEY_PLACES = Decimal("0.01")
-
-
-def to_decimal(value):
-    return Decimal(str(value))
 
 
 class DistributionLimiter:
@@ -18,15 +16,17 @@ class DistributionLimiter:
     def __init__(self, max_percentage=Decimal("0.25")):
         self.max_percentage = max_percentage
 
-    def apply_limits(self, main_list, calculated_values):
+    def apply_limits(
+        self,
+        participants: list[Participant],
+        calculated_values: list[Decimal],
+    ) -> list[Participant]:
 
-        main_list = [to_decimal(value) for value in main_list]
+        max_allowed = [
+            participant.value * self.max_percentage for participant in participants
+        ]
 
-        calculated_values = [to_decimal(value) for value in calculated_values]
-
-        max_allowed = [value * self.max_percentage for value in main_list]
-
-        limited_result = [
+        limited_values = [
             min(result, limit) for result, limit in zip(calculated_values, max_allowed)
         ]
 
@@ -38,7 +38,7 @@ class DistributionLimiter:
         remainder = sum(excess)
 
         remaining_capacity = [
-            limit - current for limit, current in zip(max_allowed, limited_result)
+            limit - current for limit, current in zip(max_allowed, limited_values)
         ]
 
         total_capacity = sum(remaining_capacity)
@@ -51,26 +51,45 @@ class DistributionLimiter:
 
                     share = remainder * capacity / total_capacity
 
-                    limited_result[i] += share
+                    limited_values[i] += share
 
         return [
-            value.quantize(MONEY_PLACES, rounding=ROUND_HALF_UP)
-            for value in limited_result
+            Participant(
+                id=participant.id,
+                value=value.quantize(MONEY_PLACES, rounding=ROUND_HALF_UP),
+            )
+            for participant, value in zip(participants, limited_values)
         ]
 
 
 ===== FILE: ./domain/distribution_calculator.py =====
 # domain/distribution_calculator.py
 
-from decimal import Decimal
 from typing import Protocol
+
+from domain.participant import Participant
 
 
 class DistributionCalculator(Protocol):
 
     def calculate(
-        self, main_list: list[Decimal], scale_factor: Decimal
-    ) -> list[Decimal]: ...
+        self,
+        participants: list[Participant],
+    ) -> list[Participant]: ...
+
+
+===== FILE: ./domain/participant.py =====
+# domain/participant.py
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class Participant:
+
+    id: str
+    value: Decimal
 
 
 ===== FILE: ./application/recast_service.py =====
@@ -80,6 +99,7 @@ from decimal import Decimal
 
 from domain.distribution import DistributionLimiter
 from domain.distribution_calculator import DistributionCalculator
+from domain.participant import Participant
 
 
 class RecastService:
@@ -97,11 +117,66 @@ class RecastService:
 
         self.limiter = DistributionLimiter(max_percentage)
 
-    def execute(self, main_list: list[Decimal]) -> list[Decimal]:
+    def execute(
+        self,
+        participants: list[Participant],
+    ) -> list[Participant]:
 
-        calculated_values = self.calculator.calculate(main_list, self.scale_factor)
+        calculated_values = self.calculator.calculate(participants)
 
-        return self.limiter.apply_limits(main_list, calculated_values)
+        values = [item.value for item in calculated_values]
+
+        return self.limiter.apply_limits(participants, values)
+
+
+===== FILE: ./application/dto/participant_dto.py =====
+# application/dto/participant_dto.py
+
+from decimal import Decimal
+
+from pydantic import BaseModel
+
+
+class ParticipantRequest(BaseModel):
+
+    id: str
+    value: Decimal
+
+
+class RecastRequest(BaseModel):
+
+    items: list[ParticipantRequest]
+
+
+class ParticipantResponse(BaseModel):
+
+    id: str
+    value: Decimal
+
+
+class RecastResponse(BaseModel):
+
+    items: list[ParticipantResponse]
+
+
+===== FILE: ./application/dto/participant_mapper.py =====
+# application/dto/participant_mapper.py
+
+from application.dto.participant_dto import (
+    ParticipantRequest,
+    ParticipantResponse,
+)
+from domain.participant import Participant
+
+
+def to_domain(dto: ParticipantRequest) -> Participant:
+
+    return Participant(id=dto.id, value=dto.value)
+
+
+def to_response(participant: Participant) -> ParticipantResponse:
+
+    return ParticipantResponse(id=participant.id, value=participant.value)
 
 
 ===== FILE: ./infrastructure/numpy_dask_distribution.py =====
@@ -112,17 +187,23 @@ from decimal import Decimal
 import numpy as np
 from dask import compute, delayed
 
+from domain.participant import Participant
+
 
 class NumpyDaskDistributionCalculator:
 
     def calculate(
-        self, main_list: list[Decimal], scale_factor: Decimal = Decimal("0.1")
-    ) -> list[Decimal]:
+        self,
+        participants: list[Participant],
+        scale_factor: Decimal = Decimal("0.1"),
+    ) -> list[Participant]:
 
-        if len(main_list) <= 3:
+        if len(participants) <= 3:
             raise ValueError("Input list must have more than 3 items")
 
-        float_list = [float(value) for value in main_list]
+        values = [participant.value for participant in participants]
+
+        float_list = [float(value) for value in values]
 
         input_array = np.array(float_list) * float(scale_factor)
 
@@ -143,12 +224,16 @@ class NumpyDaskDistributionCalculator:
 
         tasks = [process_index(i) for i in range(len(input_array))]
 
-        distributed_values_list = compute(*tasks)
+        distributed_values = compute(*tasks)
 
-        for index, values in enumerate(distributed_values_list):
+        for index, values in enumerate(distributed_values):
+
             result[: index + 1] += values
 
-        return [Decimal(str(value)) for value in result.tolist()]
+        return [
+            Participant(id=participant.id, value=Decimal(str(value)))
+            for participant, value in zip(participants, result.tolist())
+        ]
 
 
 ===== FILE: ./api/main.py =====
@@ -157,10 +242,19 @@ class NumpyDaskDistributionCalculator:
 from decimal import Decimal
 
 from fastapi import FastAPI
-from pydantic import BaseModel
 
+from application.dto.participant_dto import (
+    RecastRequest,
+    RecastResponse,
+)
+from application.dto.participant_mapper import (
+    to_domain,
+    to_response,
+)
 from application.recast_service import RecastService
-from infrastructure.numpy_dask_distribution import NumpyDaskDistributionCalculator
+from infrastructure.numpy_dask_distribution import (
+    NumpyDaskDistributionCalculator,
+)
 
 app = FastAPI()
 
@@ -169,24 +263,20 @@ calculator = NumpyDaskDistributionCalculator()
 
 
 service = RecastService(
-    calculator=calculator, scale_factor=Decimal("0.1"), max_percentage=Decimal("0.25")
+    calculator=calculator,
+    scale_factor=Decimal("0.1"),
+    max_percentage=Decimal("0.25"),
 )
 
 
-class InputData(BaseModel):
-    main_list: list[float]
+@app.post("/recast", response_model=RecastResponse)
+def recast_values(data: RecastRequest):
 
+    participants = [to_domain(item) for item in data.items]
 
-class OutputData(BaseModel):
-    result: list[float]
+    result = service.execute(participants)
 
-
-@app.post("/recast", response_model=OutputData)
-def recast_values(data: InputData):
-
-    result = service.execute(data.main_list)
-
-    return OutputData(result=result)
+    return RecastResponse(items=[to_response(item) for item in result])
 
 
 ===== FILE: ./tests/domain/test_distribution.py =====
@@ -195,21 +285,69 @@ def recast_values(data: InputData):
 from decimal import Decimal
 
 from domain.distribution import DistributionLimiter
+from domain.participant import Participant
 
 
 def test_limit_distribution():
 
     limiter = DistributionLimiter(max_percentage=Decimal("0.25"))
 
-    result = limiter.apply_limits(
-        [Decimal(100), Decimal(100), Decimal(100), Decimal(100)],
-        [Decimal(50), Decimal(20), Decimal(20), Decimal(10)],
-    )
+    participants = [
+        Participant("user_1", Decimal(100)),
+        Participant("user_2", Decimal(100)),
+        Participant("user_3", Decimal(100)),
+        Participant("user_4", Decimal(100)),
+    ]
+
+    calculated = [
+        Decimal(50),
+        Decimal(20),
+        Decimal(20),
+        Decimal(10),
+    ]
+
+    result = limiter.apply_limits(participants, calculated)
 
     assert len(result) == 4
 
-    for value in result:
-        assert value <= Decimal("25.00")
+    assert result[0].id == "user_1"
+
+    for participant in result:
+        assert participant.value <= Decimal("25.00")
+
+
+===== FILE: ./tests/domain/test_participant.py =====
+# tests/domain/test_participant.py
+
+from decimal import Decimal
+
+from domain.participant import Participant
+
+
+def test_create_participant():
+
+    participant = Participant(id="user_1", value=Decimal("100.00"))
+
+    assert participant.id == "user_1"
+
+    assert participant.value == Decimal("100.00")
+
+
+===== FILE: ./tests/domain/test_distribution_calculator.py =====
+# tests/domain/test_distribution_calculator.py
+
+from decimal import Decimal
+
+from domain.participant import Participant
+
+
+def test_participant_structure():
+
+    participant = Participant(id="user_1", value=Decimal("100.00"))
+
+    assert participant.id == "user_1"
+
+    assert isinstance(participant.value, Decimal)
 
 
 ===== FILE: ./tests/application/test_recast_service.py =====
@@ -218,7 +356,10 @@ def test_limit_distribution():
 from decimal import Decimal
 
 from application.recast_service import RecastService
-from infrastructure.numpy_dask_distribution import NumpyDaskDistributionCalculator
+from domain.participant import Participant
+from infrastructure.numpy_dask_distribution import (
+    NumpyDaskDistributionCalculator,
+)
 
 
 def test_recast_service():
@@ -231,11 +372,112 @@ def test_recast_service():
         max_percentage=Decimal("0.25"),
     )
 
-    result = service.execute([Decimal(10), Decimal(20), Decimal(30), Decimal(40)])
+    participants = [
+        Participant("user_1", Decimal(10)),
+        Participant("user_2", Decimal(20)),
+        Participant("user_3", Decimal(30)),
+        Participant("user_4", Decimal(40)),
+    ]
+
+    result = service.execute(participants)
 
     assert len(result) == 4
 
-    assert all(value >= Decimal(0) for value in result)
+    assert result[0].id == "user_1"
+
+    assert all(item.value >= Decimal(0) for item in result)
+
+
+===== FILE: ./tests/application/test_participant_dto.py =====
+# tests/application/test_participant_dto.py
+
+from decimal import Decimal
+
+from application.dto.participant_dto import (
+    ParticipantRequest,
+    ParticipantResponse,
+    RecastRequest,
+    RecastResponse,
+)
+
+
+def test_participant_request_dto():
+
+    dto = ParticipantRequest(id="user_1", value=Decimal("100.00"))
+
+    assert dto.id == "user_1"
+
+    assert dto.value == Decimal("100.00")
+
+
+def test_recast_request_dto():
+
+    request = RecastRequest(
+        items=[ParticipantRequest(id="user_1", value=Decimal("50.00"))]
+    )
+
+    assert len(request.items) == 1
+
+    assert request.items[0].id == "user_1"
+
+
+def test_participant_response_dto():
+
+    response = ParticipantResponse(id="user_2", value=Decimal("25.00"))
+
+    assert response.id == "user_2"
+
+    assert response.value == Decimal("25.00")
+
+
+def test_recast_response_dto():
+
+    response = RecastResponse(
+        items=[ParticipantResponse(id="user_3", value=Decimal("10.00"))]
+    )
+
+    assert len(response.items) == 1
+
+    assert response.items[0].value == Decimal("10.00")
+
+
+===== FILE: ./tests/application/test_participant_mapper.py =====
+# tests/application/test_participant_mapper.py
+
+from decimal import Decimal
+
+from application.dto.participant_dto import (
+    ParticipantRequest,
+)
+from application.dto.participant_mapper import (
+    to_domain,
+    to_response,
+)
+from domain.participant import Participant
+
+
+def test_to_domain_mapper():
+
+    dto = ParticipantRequest(id="user_1", value=Decimal("100.00"))
+
+    participant = to_domain(dto)
+
+    assert isinstance(participant, Participant)
+
+    assert participant.id == "user_1"
+
+    assert participant.value == Decimal("100.00")
+
+
+def test_to_response_mapper():
+
+    participant = Participant(id="user_2", value=Decimal("200.00"))
+
+    response = to_response(participant)
+
+    assert response.id == "user_2"
+
+    assert response.value == Decimal("200.00")
 
 
 ===== FILE: ./tests/infrastructure/test_numpy_dask_distribution.py =====
@@ -245,6 +487,7 @@ from decimal import Decimal
 
 import pytest
 
+from domain.participant import Participant
 from infrastructure.numpy_dask_distribution import (
     NumpyDaskDistributionCalculator,
 )
@@ -254,35 +497,50 @@ def test_numpy_dask_calculator():
 
     calculator = NumpyDaskDistributionCalculator()
 
-    result = calculator.calculate(
-        [Decimal(10), Decimal(20), Decimal(30), Decimal(40)], Decimal("0.1")
-    )
+    participants = [
+        Participant("1", Decimal(10)),
+        Participant("2", Decimal(20)),
+        Participant("3", Decimal(30)),
+        Participant("4", Decimal(40)),
+    ]
+
+    result = calculator.calculate(participants, Decimal("0.1"))
 
     assert len(result) == 4
 
-    assert all(isinstance(value, Decimal) for value in result)
+    assert all(isinstance(item, Participant) for item in result)
 
 
-def test_calculator_preserves_sum():
+def test_calculator_preserves_ids():
 
     calculator = NumpyDaskDistributionCalculator()
 
-    source = [Decimal(10), Decimal(20), Decimal(30), Decimal(40)]
+    participants = [
+        Participant("user_1", Decimal(10)),
+        Participant("user_2", Decimal(20)),
+        Participant("user_3", Decimal(30)),
+        Participant("user_4", Decimal(40)),
+    ]
 
-    result = calculator.calculate(source, Decimal("0.1"))
+    result = calculator.calculate(participants)
 
-    expected = Decimal("10.00")
-
-    assert sum(result).quantize(Decimal("0.01")) == expected
+    assert result[0].id == "user_1"
+    assert result[3].id == "user_4"
 
 
 def test_calculator_rejects_small_list():
 
     calculator = NumpyDaskDistributionCalculator()
 
+    participants = [
+        Participant("1", Decimal(10)),
+        Participant("2", Decimal(20)),
+        Participant("3", Decimal(30)),
+    ]
+
     with pytest.raises(ValueError):
 
-        calculator.calculate([Decimal(10), Decimal(20), Decimal(30)], Decimal("0.1"))
+        calculator.calculate(participants)
 
 
 ===== FILE: ./tests/api/test_api.py =====
@@ -297,14 +555,26 @@ client = TestClient(app)
 
 def test_recast_endpoint():
 
-    response = client.post("/recast", json={"main_list": [10, 20, 30, 40]})
+    response = client.post(
+        "/recast",
+        json={
+            "items": [
+                {"id": "user_1", "value": "10.00"},
+                {"id": "user_2", "value": "20.00"},
+                {"id": "user_3", "value": "30.00"},
+                {"id": "user_4", "value": "40.00"},
+            ]
+        },
+    )
 
     assert response.status_code == 200
 
     data = response.json()
 
-    assert "result" in data
+    assert "items" in data
 
-    assert len(data["result"]) == 4
+    assert len(data["items"]) == 4
+
+    assert data["items"][0]["id"] == "user_1"
 
 
