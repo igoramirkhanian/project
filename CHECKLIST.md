@@ -20,19 +20,27 @@ ruff check .
 
 ruff check . --fix
 
-4. Запустить тесты:
+4. роверяет правильность использования типов.
+
+pyright . 
+
+4. Проверяет весь Python-проект на наличие потенциальных уязвимостей
+
+bandit -r .
+
+5. Запустить тесты:
 
 pytest
 
-5. Проверить запуск FastAPI:
+6. Проверить запуск FastAPI:
 
 uvicorn api.main:app --reload
 
-6. Проверить Swagger:
+7. Проверить Swagger:
 
 http://127.0.0.1:8000/docs
 
-7. Проверить API вручную:
+8. Проверить API вручную:
 
 curl -X POST "http://127.0.0.1:8000/recast" \
 -H "Content-Type: application/json" \
@@ -45,7 +53,7 @@ curl -X POST "http://127.0.0.1:8000/recast" \
 }
 
 
-8. Очистить кэш (при необходимости):
+9. Очистить кэш (при необходимости):
 
 bash clean.sh
 
@@ -54,22 +62,22 @@ bash clean.sh
 find . -type d -name "__pycache__" -exec rm -rf {} +
 rm -rf .pytest_cache
 
-9. Проверить структуру проекта:
+10. Проверить структуру проекта:
 
 tree
 
-10. Только после этого делать commit:
+11. Только после этого делать commit:
 
 git status
 git add .
 git commit -m "Описание изменений"
 
-11. Записываем проект в exampe.py
+12. Записываем проект в exampe.py
 	a. chmod +x export_project.sh
 	b. bash export_project.sh
 	
-12. Копируем весь проект:
-cp -r /storage/emulated/0/project_duble /storage/emulated/0/project	
+13. Создать новую точку сохранения после успешных тестов:
+	Пример: git tag v0.2-id
 
 Если все 11 пунктов прошли успешно, значит обновление проекта можно считать завершённым.
 

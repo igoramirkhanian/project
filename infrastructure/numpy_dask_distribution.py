@@ -3,7 +3,8 @@
 from decimal import Decimal
 
 import numpy as np
-from dask import compute, delayed
+from dask.base import compute
+from dask.delayed import delayed
 
 from domain.participant import Participant
 
