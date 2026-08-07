@@ -185,7 +185,8 @@ def to_response(participant: Participant) -> ParticipantResponse:
 from decimal import Decimal
 
 import numpy as np
-from dask import compute, delayed
+from dask.base import compute
+from dask.delayed import delayed
 
 from domain.participant import Participant
 
@@ -316,23 +317,6 @@ def test_limit_distribution():
         assert participant.value <= Decimal("25.00")
 
 
-===== FILE: ./tests/domain/test_participant.py =====
-# tests/domain/test_participant.py
-
-from decimal import Decimal
-
-from domain.participant import Participant
-
-
-def test_create_participant():
-
-    participant = Participant(id="user_1", value=Decimal("100.00"))
-
-    assert participant.id == "user_1"
-
-    assert participant.value == Decimal("100.00")
-
-
 ===== FILE: ./tests/domain/test_distribution_calculator.py =====
 # tests/domain/test_distribution_calculator.py
 
@@ -348,6 +332,23 @@ def test_participant_structure():
     assert participant.id == "user_1"
 
     assert isinstance(participant.value, Decimal)
+
+
+===== FILE: ./tests/domain/test_participant.py =====
+# tests/domain/test_participant.py
+
+from decimal import Decimal
+
+from domain.participant import Participant
+
+
+def test_create_participant():
+
+    participant = Participant(id="user_1", value=Decimal("100.00"))
+
+    assert participant.id == "user_1"
+
+    assert participant.value == Decimal("100.00")
 
 
 ===== FILE: ./tests/application/test_recast_service.py =====
