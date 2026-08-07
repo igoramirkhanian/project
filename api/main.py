@@ -19,12 +19,8 @@ from infrastructure.numpy_dask_distribution import (
 
 app = FastAPI()
 
-
-calculator = NumpyDaskDistributionCalculator()
-
-
 service = RecastService(
-    calculator=calculator,
+    calculator=NumpyDaskDistributionCalculator(),
     scale_factor=Decimal("0.1"),
     max_percentage=Decimal("0.25"),
 )
