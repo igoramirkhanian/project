@@ -1,10 +1,10 @@
-
 #!/bin/bash
 
 OUTPUT="project_export.txt"
 
 echo "PROJECT EXPORT" > "$OUTPUT"
 echo "================" >> "$OUTPUT"
+echo "Дата и время экспорта: $(date)" >> "$OUTPUT"
 echo "" >> "$OUTPUT"
 
 find . -name "*.py" \
