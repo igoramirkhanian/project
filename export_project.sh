@@ -1,6 +1,6 @@
 #!/bin/bash
 
-OUTPUT="project_export.txt"
+OUTPUT="example.txt"
 
 echo "PROJECT EXPORT" > "$OUTPUT"
 echo "================" >> "$OUTPUT"
