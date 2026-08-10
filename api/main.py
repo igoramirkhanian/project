@@ -1,14 +1,12 @@
-# api/main.py
-
 from decimal import Decimal
 
 from fastapi import FastAPI
 
-from application.dto.participant_dto import (
+from application.dto.purchase_dto import (
     RecastRequest,
     RecastResponse,
 )
-from application.dto.participant_mapper import (
+from application.dto.purchase_mapper import (
     to_domain,
     to_response,
 )
@@ -29,8 +27,8 @@ service = RecastService(
 @app.post("/recast", response_model=RecastResponse)
 def recast_values(data: RecastRequest):
 
-    participants = [to_domain(item) for item in data.items]
+    purchases = [to_domain(item) for item in data.items]
 
-    result = service.execute(participants)
+    result = service.execute(purchases)
 
     return RecastResponse(items=[to_response(item) for item in result])

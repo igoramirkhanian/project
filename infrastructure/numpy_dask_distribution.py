@@ -1,26 +1,24 @@
-# infrastructure/numpy_dask_distribution.py
-
 from decimal import Decimal
 
 import numpy as np
 from dask.base import compute
 from dask.delayed import delayed
 
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 
 class NumpyDaskDistributionCalculator:
 
     def calculate(
         self,
-        participants: list[Participant],
+        purchases: list[Purchase],
         scale_factor: Decimal = Decimal("0.1"),
-    ) -> list[Participant]:
+    ) -> list[Purchase]:
 
-        if len(participants) <= 3:
+        if len(purchases) <= 3:
             raise ValueError("Input list must have more than 3 items")
 
-        values = [participant.value for participant in participants]
+        values = [purchase.value for purchase in purchases]
 
         float_list = [float(value) for value in values]
 
@@ -50,6 +48,13 @@ class NumpyDaskDistributionCalculator:
             result[: index + 1] += values
 
         return [
-            Participant(id=participant.id, value=Decimal(str(value)))
-            for participant, value in zip(participants, result.tolist())
+            Purchase(
+                id=purchase.id,
+                client_id=purchase.client_id,
+                value=Decimal(str(value)),
+            )
+            for purchase, value in zip(
+                purchases,
+                result.tolist(),
+            )
         ]

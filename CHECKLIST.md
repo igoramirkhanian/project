@@ -32,19 +32,56 @@ bandit -r .
 
 mypy .
 
-6. Запустить тесты:
+6. Неиспользуемые функции, классы,
+переменные
+
+vulture . vulture_whitelist.py
+
+7. Запустить тесты:
 
 pytest
 
-7. Проверить запуск FastAPI:
+8. Проверить запуск FastAPI:
 
 uvicorn api.main:app --reload
 
-8. Проверить Swagger:
+9.  Проверить Swagger:
 
 http://127.0.0.1:8000/docs
 
-9. Проверить API вручную:
+Пример:
+	
+{
+  "items": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "client_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "value": "100.00"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "client_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "value": "200.00"
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "client_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "value": "150.00"
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "client_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "value": "300.00"
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "client_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "value": "250.00"
+    }
+  ]
+}
+
+10. Проверить API вручную:
 
 curl -X POST "http://127.0.0.1:8000/recast" \
 -H "Content-Type: application/json" \
@@ -57,7 +94,7 @@ curl -X POST "http://127.0.0.1:8000/recast" \
 }
 
 
-10. Очистить кэш (при необходимости):
+11. Очистить кэш (при необходимости):
 
 bash clean.sh
 
@@ -66,21 +103,21 @@ bash clean.sh
 find . -type d -name "__pycache__" -exec rm -rf {} +
 rm -rf .pytest_cache
 
-11. Проверить структуру проекта:
+12. Проверить структуру проекта:
 
 tree
 
-12. Только после этого делать commit:
+13. Только после этого делать commit:
 
 git status
 git add .
 git commit -m "Описание изменений"
 
-13. Записываем проект в exampe.py
+14. Записываем проект в exampe.py
 	a. chmod +x export_project.sh
 	b. bash export_project.sh
 	
-14. Создать новую точку сохранения после успешных тестов:
+15. Создать новую точку сохранения после успешных тестов:
 	Пример: git tag v0.2-id
 
 Если все пункты прошли успешно, значит обновление проекта можно считать завершённым.

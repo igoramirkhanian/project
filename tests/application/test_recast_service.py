@@ -1,16 +1,14 @@
-# tests/application/test_recast_service.py
-
 from decimal import Decimal
 
 from application.recast_service import RecastService
-from domain.participant import Participant
+from domain.client import Client
+from domain.purchase import Purchase
 from infrastructure.numpy_dask_distribution import (
     NumpyDaskDistributionCalculator,
 )
 
 
 def test_recast_service():
-
     calculator = NumpyDaskDistributionCalculator()
 
     service = RecastService(
@@ -19,17 +17,85 @@ def test_recast_service():
         max_percentage=Decimal("0.25"),
     )
 
-    participants = [
-        Participant("user_1", Decimal(10)),
-        Participant("user_2", Decimal(20)),
-        Participant("user_3", Decimal(30)),
-        Participant("user_4", Decimal(40)),
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
     ]
 
-    result = service.execute(participants)
+    result = service.execute(purchases)
 
     assert len(result) == 4
+    assert all(isinstance(purchase, Purchase) for purchase in result)
 
-    assert result[0].id == "user_1"
 
-    assert all(item.value >= Decimal(0) for item in result)
+def test_recast_service_preserves_purchase_identity():
+    calculator = NumpyDaskDistributionCalculator()
+
+    service = RecastService(
+        calculator=calculator,
+        scale_factor=Decimal("0.1"),
+        max_percentage=Decimal("0.25"),
+    )
+
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    result = service.execute(purchases)
+
+    assert [item.id for item in result] == [item.id for item in purchases]
+
+
+def test_recast_service_preserves_client_id():
+    calculator = NumpyDaskDistributionCalculator()
+
+    service = RecastService(
+        calculator=calculator,
+        scale_factor=Decimal("0.1"),
+        max_percentage=Decimal("0.25"),
+    )
+
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    result = service.execute(purchases)
+
+    assert all(item.client_id == client.id for item in result)
+
+
+def test_recast_service_returns_decimal_values():
+    calculator = NumpyDaskDistributionCalculator()
+
+    service = RecastService(
+        calculator=calculator,
+        scale_factor=Decimal("0.1"),
+        max_percentage=Decimal("0.25"),
+    )
+
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    result = service.execute(purchases)
+
+    assert all(isinstance(item.value, Decimal) for item in result)

@@ -1,20 +1,20 @@
-# tests/domain/test_distribution.py
-
 from decimal import Decimal
 
+from domain.client import Client
 from domain.distribution import DistributionLimiter
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 
 def test_limit_distribution():
-
     limiter = DistributionLimiter(max_percentage=Decimal("0.25"))
 
-    participants = [
-        Participant("user_1", Decimal(100)),
-        Participant("user_2", Decimal(100)),
-        Participant("user_3", Decimal(100)),
-        Participant("user_4", Decimal(100)),
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(100)),
+        Purchase.create(client.id, Decimal(100)),
+        Purchase.create(client.id, Decimal(100)),
+        Purchase.create(client.id, Decimal(100)),
     ]
 
     calculated = [
@@ -24,11 +24,16 @@ def test_limit_distribution():
         Decimal(10),
     ]
 
-    result = limiter.apply_limits(participants, calculated)
+    result = limiter.apply_limits(
+        purchases,
+        calculated,
+    )
 
     assert len(result) == 4
 
-    assert result[0].id == "user_1"
+    assert result[0].id == purchases[0].id
+    assert result[0].client_id == client.id
 
-    for participant in result:
-        assert participant.value <= Decimal("25.00")
+    for purchase in result:
+        assert purchase.value <= Decimal("25.00")
+        assert purchase.client_id == client.id
