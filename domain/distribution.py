@@ -1,8 +1,6 @@
-# domain/distribution.py
-
 from decimal import ROUND_HALF_UP, Decimal
 
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 MONEY_PLACES = Decimal("0.01")
 
@@ -14,27 +12,36 @@ class DistributionLimiter:
 
     def apply_limits(
         self,
-        participants: list[Participant],
+        purchases: list[Purchase],
         calculated_values: list[Decimal],
-    ) -> list[Participant]:
+    ) -> list[Purchase]:
 
-        max_allowed = [
-            participant.value * self.max_percentage for participant in participants
-        ]
+        max_allowed = [purchase.value * self.max_percentage for purchase in purchases]
 
         limited_values = [
-            min(result, limit) for result, limit in zip(calculated_values, max_allowed)
+            min(result, limit)
+            for result, limit in zip(
+                calculated_values,
+                max_allowed,
+            )
         ]
 
         excess = [
             max(Decimal(0), result - limit)
-            for result, limit in zip(calculated_values, max_allowed)
+            for result, limit in zip(
+                calculated_values,
+                max_allowed,
+            )
         ]
 
         remainder = sum(excess)
 
         remaining_capacity = [
-            limit - current for limit, current in zip(max_allowed, limited_values)
+            limit - current
+            for limit, current in zip(
+                max_allowed,
+                limited_values,
+            )
         ]
 
         total_capacity = sum(remaining_capacity)
@@ -50,9 +57,16 @@ class DistributionLimiter:
                     limited_values[i] += share
 
         return [
-            Participant(
-                id=participant.id,
-                value=value.quantize(MONEY_PLACES, rounding=ROUND_HALF_UP),
+            Purchase(
+                id=purchase.id,
+                client_id=purchase.client_id,
+                value=value.quantize(
+                    MONEY_PLACES,
+                    rounding=ROUND_HALF_UP,
+                ),
             )
-            for participant, value in zip(participants, limited_values)
+            for purchase, value in zip(
+                purchases,
+                limited_values,
+            )
         ]

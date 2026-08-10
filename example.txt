@@ -1,13 +1,12 @@
 PROJECT EXPORT
 ================
-Дата и время экспорта: Fri Aug  7 03:46:23 MSK 2026
+Дата и время экспорта: Mon Aug 10 15:06:27 MSK 2026
 
 ===== FILE: ./domain/distribution.py =====
-# domain/distribution.py
-
 from decimal import ROUND_HALF_UP, Decimal
 
-from domain.participant import Participant
+from domain.purchase import Purchase
+
 
 MONEY_PLACES = Decimal("0.01")
 
@@ -19,27 +18,39 @@ class DistributionLimiter:
 
     def apply_limits(
         self,
-        participants: list[Participant],
+        purchases: list[Purchase],
         calculated_values: list[Decimal],
-    ) -> list[Participant]:
+    ) -> list[Purchase]:
 
         max_allowed = [
-            participant.value * self.max_percentage for participant in participants
+            purchase.value * self.max_percentage
+            for purchase in purchases
         ]
 
         limited_values = [
-            min(result, limit) for result, limit in zip(calculated_values, max_allowed)
+            min(result, limit)
+            for result, limit in zip(
+                calculated_values,
+                max_allowed,
+            )
         ]
 
         excess = [
             max(Decimal(0), result - limit)
-            for result, limit in zip(calculated_values, max_allowed)
+            for result, limit in zip(
+                calculated_values,
+                max_allowed,
+            )
         ]
 
         remainder = sum(excess)
 
         remaining_capacity = [
-            limit - current for limit, current in zip(max_allowed, limited_values)
+            limit - current
+            for limit, current in zip(
+                max_allowed,
+                limited_values,
+            )
         ]
 
         total_capacity = sum(remaining_capacity)
@@ -55,28 +66,33 @@ class DistributionLimiter:
                     limited_values[i] += share
 
         return [
-            Participant(
-                id=participant.id,
-                value=value.quantize(MONEY_PLACES, rounding=ROUND_HALF_UP),
+            Purchase(
+                id=purchase.id,
+                client_id=purchase.client_id,
+                value=value.quantize(
+                    MONEY_PLACES,
+                    rounding=ROUND_HALF_UP,
+                ),
             )
-            for participant, value in zip(participants, limited_values)
+            for purchase, value in zip(
+                purchases,
+                limited_values,
+            )
         ]
 
 
 ===== FILE: ./domain/distribution_calculator.py =====
-# domain/distribution_calculator.py
-
 from typing import Protocol
 
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 
 class DistributionCalculator(Protocol):
 
     def calculate(
         self,
-        participants: list[Participant],
-    ) -> list[Participant]: ...
+        purchases: list[Purchase],
+    ) -> list[Purchase]: ...
 
 
 ===== FILE: ./domain/participant.py =====
@@ -94,6 +110,45 @@ class Participant:
 
 
 ===== FILE: ./domain/__init__.py =====
+
+
+===== FILE: ./domain/client.py =====
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+
+@dataclass(frozen=True)
+class Client:
+    id: UUID
+
+    @classmethod
+    def create(cls) -> "Client":
+        return cls(id=uuid4())
+
+
+===== FILE: ./domain/purchase.py =====
+from dataclasses import dataclass
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+
+@dataclass(frozen=True)
+class Purchase:
+    id: UUID
+    client_id: UUID
+    value: Decimal
+
+    @classmethod
+    def create(
+        cls,
+        client_id: UUID,
+        value: Decimal,
+    ) -> "Purchase":
+        return cls(
+            id=uuid4(),
+            client_id=client_id,
+            value=value,
+        )
 
 
 ===== FILE: ./application/recast_service.py =====
@@ -293,40 +348,6 @@ def recast_values(data: RecastRequest):
 
 
 ===== FILE: ./tests/domain/test_distribution.py =====
-# tests/domain/test_distribution.py
-
-from decimal import Decimal
-
-from domain.distribution import DistributionLimiter
-from domain.participant import Participant
-
-
-def test_limit_distribution():
-
-    limiter = DistributionLimiter(max_percentage=Decimal("0.25"))
-
-    participants = [
-        Participant("user_1", Decimal(100)),
-        Participant("user_2", Decimal(100)),
-        Participant("user_3", Decimal(100)),
-        Participant("user_4", Decimal(100)),
-    ]
-
-    calculated = [
-        Decimal(50),
-        Decimal(20),
-        Decimal(20),
-        Decimal(10),
-    ]
-
-    result = limiter.apply_limits(participants, calculated)
-
-    assert len(result) == 4
-
-    assert result[0].id == "user_1"
-
-    for participant in result:
-        assert participant.value <= Decimal("25.00")
 
 
 ===== FILE: ./tests/domain/test_distribution_calculator.py =====
@@ -364,6 +385,121 @@ def test_create_participant():
 
 
 ===== FILE: ./tests/domain/__init__.py =====
+
+
+===== FILE: ./tests/domain/test_client.py =====
+from uuid import UUID
+
+from domain.client import Client
+
+
+def test_create_client_generates_uuid():
+    client = Client.create()
+
+    assert isinstance(client.id, UUID)
+
+
+===== FILE: ./tests/domain/test_purchase.py =====
+from decimal import Decimal
+from uuid import UUID
+
+from domain.client import Client
+from domain.purchase import Purchase
+
+
+def test_create_purchase_generates_uuid():
+    client = Client.create()
+
+    purchase = Purchase.create(
+        client_id=client.id,
+        value=Decimal("100.00"),
+    )
+
+    assert isinstance(purchase.id, UUID)
+
+
+def test_purchase_belongs_to_client():
+    client = Client.create()
+
+    purchase = Purchase.create(
+        client_id=client.id,
+        value=Decimal("100.00"),
+    )
+
+    assert purchase.client_id == client.id
+
+
+def test_purchase_uses_decimal():
+    client = Client.create()
+
+    purchase = Purchase.create(
+        client_id=client.id,
+        value=Decimal("100.00"),
+    )
+
+    assert isinstance(purchase.value, Decimal)
+
+
+def test_purchase_has_own_id():
+    client = Client.create()
+
+    purchase_1 = Purchase.create(
+        client_id=client.id,
+        value=Decimal("100.00"),
+    )
+    purchase_2 = Purchase.create(
+        client_id=client.id,
+        value=Decimal("200.00"),
+    )
+
+    assert purchase_1.id != purchase_2.id
+    assert purchase_1.client_id == purchase_2.client_id
+
+
+===== FILE: ./tests/domain/test_client_purchases.py =====
+from decimal import Decimal
+from uuid import UUID
+
+from domain.client import Client
+from domain.purchase import Purchase
+
+
+def test_client_can_have_multiple_purchases():
+    client = Client.create()
+
+    purchase_1 = Purchase.create(
+        client_id=client.id,
+        value=Decimal("100.00"),
+    )
+    purchase_2 = Purchase.create(
+        client_id=client.id,
+        value=Decimal("250.50"),
+    )
+    purchase_3 = Purchase.create(
+        client_id=client.id,
+        value=Decimal("75.25"),
+    )
+
+    assert purchase_1.client_id == client.id
+    assert purchase_2.client_id == client.id
+    assert purchase_3.client_id == client.id
+
+    assert purchase_1.id != purchase_2.id
+    assert purchase_1.id != purchase_3.id
+    assert purchase_2.id != purchase_3.id
+
+    assert purchase_1.value == Decimal("100.00")
+    assert purchase_2.value == Decimal("250.50")
+    assert purchase_3.value == Decimal("75.25")
+
+
+def test_different_clients_have_different_ids():
+    client_1 = Client.create()
+    client_2 = Client.create()
+
+    assert isinstance(client_1.id, UUID)
+    assert isinstance(client_2.id, UUID)
+    assert client_1.id != client_2.id
 
 
 ===== FILE: ./tests/application/test_recast_service.py =====

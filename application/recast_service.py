@@ -1,10 +1,8 @@
-# application/recast_service.py
-
 from decimal import Decimal
 
 from domain.distribution import DistributionLimiter
 from domain.distribution_calculator import DistributionCalculator
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 
 class RecastService:
@@ -15,20 +13,20 @@ class RecastService:
         scale_factor: Decimal = Decimal("0.1"),
         max_percentage: Decimal = Decimal("0.25"),
     ):
-
         self.calculator = calculator
-
         self.scale_factor = scale_factor
-
         self.limiter = DistributionLimiter(max_percentage)
 
     def execute(
         self,
-        participants: list[Participant],
-    ) -> list[Participant]:
+        purchases: list[Purchase],
+    ) -> list[Purchase]:
 
-        calculated_values = self.calculator.calculate(participants)
+        calculated_purchases = self.calculator.calculate(purchases)
 
-        values = [item.value for item in calculated_values]
+        calculated_values = [purchase.value for purchase in calculated_purchases]
 
-        return self.limiter.apply_limits(participants, values)
+        return self.limiter.apply_limits(
+            purchases,
+            calculated_values,
+        )

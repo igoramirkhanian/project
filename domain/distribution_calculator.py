@@ -1,13 +1,11 @@
-# domain/distribution_calculator.py
-
 from typing import Protocol
 
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 
 class DistributionCalculator(Protocol):
 
     def calculate(
         self,
-        participants: list[Participant],
-    ) -> list[Participant]: ...
+        purchases: list[Purchase],
+    ) -> list[Purchase]: ...
