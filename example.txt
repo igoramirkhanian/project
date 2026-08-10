@@ -1,12 +1,11 @@
 PROJECT EXPORT
 ================
-Дата и время экспорта: Mon Aug 10 15:06:27 MSK 2026
+Дата и время экспорта: Mon Aug 10 17:12:40 MSK 2026
 
 ===== FILE: ./domain/distribution.py =====
 from decimal import ROUND_HALF_UP, Decimal
 
 from domain.purchase import Purchase
-
 
 MONEY_PLACES = Decimal("0.01")
 
@@ -22,10 +21,7 @@ class DistributionLimiter:
         calculated_values: list[Decimal],
     ) -> list[Purchase]:
 
-        max_allowed = [
-            purchase.value * self.max_percentage
-            for purchase in purchases
-        ]
+        max_allowed = [purchase.value * self.max_percentage for purchase in purchases]
 
         limited_values = [
             min(result, limit)
@@ -95,20 +91,6 @@ class DistributionCalculator(Protocol):
     ) -> list[Purchase]: ...
 
 
-===== FILE: ./domain/participant.py =====
-# domain/participant.py
-
-from dataclasses import dataclass
-from decimal import Decimal
-
-
-@dataclass(frozen=True)
-class Participant:
-
-    id: str
-    value: Decimal
-
-
 ===== FILE: ./domain/__init__.py =====
 
 
@@ -152,13 +134,11 @@ class Purchase:
 
 
 ===== FILE: ./application/recast_service.py =====
-# application/recast_service.py
-
 from decimal import Decimal
 
 from domain.distribution import DistributionLimiter
 from domain.distribution_calculator import DistributionCalculator
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 
 class RecastService:
@@ -169,105 +149,104 @@ class RecastService:
         scale_factor: Decimal = Decimal("0.1"),
         max_percentage: Decimal = Decimal("0.25"),
     ):
-
         self.calculator = calculator
-
         self.scale_factor = scale_factor
-
         self.limiter = DistributionLimiter(max_percentage)
 
     def execute(
         self,
-        participants: list[Participant],
-    ) -> list[Participant]:
+        purchases: list[Purchase],
+    ) -> list[Purchase]:
 
-        calculated_values = self.calculator.calculate(participants)
+        calculated_purchases = self.calculator.calculate(purchases)
 
-        values = [item.value for item in calculated_values]
+        calculated_values = [purchase.value for purchase in calculated_purchases]
 
-        return self.limiter.apply_limits(participants, values)
+        return self.limiter.apply_limits(
+            purchases,
+            calculated_values,
+        )
 
 
-===== FILE: ./application/dto/participant_dto.py =====
-# application/dto/participant_dto.py
+===== FILE: ./application/dto/purchase_mapper.py =====
+from application.dto.purchase_dto import (
+    PurchaseRequest,
+    PurchaseResponse,
+)
+from domain.purchase import Purchase
 
+
+def to_domain(dto: PurchaseRequest) -> Purchase:
+    return Purchase(
+        id=dto.id,
+        client_id=dto.client_id,
+        value=dto.value,
+    )
+
+
+def to_response(purchase: Purchase) -> PurchaseResponse:
+    return PurchaseResponse(
+        id=purchase.id,
+        client_id=purchase.client_id,
+        value=purchase.value,
+    )
+
+
+===== FILE: ./application/dto/__init__.py =====
+
+
+===== FILE: ./application/dto/purchase_dto.py =====
 from decimal import Decimal
+from uuid import UUID
 
 from pydantic import BaseModel
 
 
-class ParticipantRequest(BaseModel):
-
-    id: str
+class PurchaseRequest(BaseModel):
+    id: UUID
+    client_id: UUID
     value: Decimal
 
 
 class RecastRequest(BaseModel):
+    items: list[PurchaseRequest]
 
-    items: list[ParticipantRequest]
 
-
-class ParticipantResponse(BaseModel):
-
-    id: str
+class PurchaseResponse(BaseModel):
+    id: UUID
+    client_id: UUID
     value: Decimal
 
 
 class RecastResponse(BaseModel):
-
-    items: list[ParticipantResponse]
-
-
-===== FILE: ./application/dto/participant_mapper.py =====
-# application/dto/participant_mapper.py
-
-from application.dto.participant_dto import (
-    ParticipantRequest,
-    ParticipantResponse,
-)
-from domain.participant import Participant
-
-
-def to_domain(dto: ParticipantRequest) -> Participant:
-
-    return Participant(id=dto.id, value=dto.value)
-
-
-def to_response(participant: Participant) -> ParticipantResponse:
-
-    return ParticipantResponse(id=participant.id, value=participant.value)
-
-
-===== FILE: ./application/dto/__init__.py =====
+    items: list[PurchaseResponse]
 
 
 ===== FILE: ./application/__init__.py =====
 
 
 ===== FILE: ./infrastructure/numpy_dask_distribution.py =====
-# infrastructure/numpy_dask_distribution.py
-
 from decimal import Decimal
 
 import numpy as np
 from dask.base import compute
 from dask.delayed import delayed
 
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 
 class NumpyDaskDistributionCalculator:
 
     def calculate(
         self,
-        participants: list[Participant],
+        purchases: list[Purchase],
         scale_factor: Decimal = Decimal("0.1"),
-    ) -> list[Participant]:
+    ) -> list[Purchase]:
 
-        if len(participants) <= 3:
+        if len(purchases) <= 3:
             raise ValueError("Input list must have more than 3 items")
 
-        values = [participant.value for participant in participants]
+        values = [purchase.value for purchase in purchases]
 
         float_list = [float(value) for value in values]
 
@@ -297,8 +276,15 @@ class NumpyDaskDistributionCalculator:
             result[: index + 1] += values
 
         return [
-            Participant(id=participant.id, value=Decimal(str(value)))
-            for participant, value in zip(participants, result.tolist())
+            Purchase(
+                id=purchase.id,
+                client_id=purchase.client_id,
+                value=Decimal(str(value)),
+            )
+            for purchase, value in zip(
+                purchases,
+                result.tolist(),
+            )
         ]
 
 
@@ -306,17 +292,15 @@ class NumpyDaskDistributionCalculator:
 
 
 ===== FILE: ./api/main.py =====
-# api/main.py
-
 from decimal import Decimal
 
 from fastapi import FastAPI
 
-from application.dto.participant_dto import (
+from application.dto.purchase_dto import (
     RecastRequest,
     RecastResponse,
 )
-from application.dto.participant_mapper import (
+from application.dto.purchase_mapper import (
     to_domain,
     to_response,
 )
@@ -337,9 +321,9 @@ service = RecastService(
 @app.post("/recast", response_model=RecastResponse)
 def recast_values(data: RecastRequest):
 
-    participants = [to_domain(item) for item in data.items]
+    purchases = [to_domain(item) for item in data.items]
 
-    result = service.execute(participants)
+    result = service.execute(purchases)
 
     return RecastResponse(items=[to_response(item) for item in result])
 
@@ -348,40 +332,93 @@ def recast_values(data: RecastRequest):
 
 
 ===== FILE: ./tests/domain/test_distribution.py =====
+from decimal import Decimal
+
+from domain.client import Client
+from domain.distribution import DistributionLimiter
+from domain.purchase import Purchase
+
+
+def test_limit_distribution():
+    limiter = DistributionLimiter(max_percentage=Decimal("0.25"))
+
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(100)),
+        Purchase.create(client.id, Decimal(100)),
+        Purchase.create(client.id, Decimal(100)),
+        Purchase.create(client.id, Decimal(100)),
+    ]
+
+    calculated = [
+        Decimal(50),
+        Decimal(20),
+        Decimal(20),
+        Decimal(10),
+    ]
+
+    result = limiter.apply_limits(
+        purchases,
+        calculated,
+    )
+
+    assert len(result) == 4
+
+    assert result[0].id == purchases[0].id
+    assert result[0].client_id == client.id
+
+    for purchase in result:
+        assert purchase.value <= Decimal("25.00")
+        assert purchase.client_id == client.id
 
 
 ===== FILE: ./tests/domain/test_distribution_calculator.py =====
-# tests/domain/test_distribution_calculator.py
-
 from decimal import Decimal
 
-from domain.participant import Participant
+from domain.client import Client
+from domain.purchase import Purchase
+from infrastructure.numpy_dask_distribution import (
+    NumpyDaskDistributionCalculator,
+)
 
 
-def test_participant_structure():
+def test_distribution_calculator_works_with_purchase():
+    calculator = NumpyDaskDistributionCalculator()
 
-    participant = Participant(id="user_1", value=Decimal("100.00"))
+    client = Client.create()
 
-    assert participant.id == "user_1"
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
 
-    assert isinstance(participant.value, Decimal)
+    result = calculator.calculate(purchases)
+
+    assert len(result) == len(purchases)
+
+    assert all(isinstance(purchase, Purchase) for purchase in result)
 
 
-===== FILE: ./tests/domain/test_participant.py =====
-# tests/domain/test_participant.py
+def test_distribution_calculator_preserves_purchase_ids():
+    calculator = NumpyDaskDistributionCalculator()
 
-from decimal import Decimal
+    client = Client.create()
 
-from domain.participant import Participant
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
 
+    result = calculator.calculate(purchases)
 
-def test_create_participant():
-
-    participant = Participant(id="user_1", value=Decimal("100.00"))
-
-    assert participant.id == "user_1"
-
-    assert participant.value == Decimal("100.00")
+    assert [purchase.id for purchase in result] == [
+        purchase.id for purchase in purchases
+    ]
 
 
 ===== FILE: ./tests/domain/__init__.py =====
@@ -503,19 +540,17 @@ def test_different_clients_have_different_ids():
 
 
 ===== FILE: ./tests/application/test_recast_service.py =====
-# tests/application/test_recast_service.py
-
 from decimal import Decimal
 
 from application.recast_service import RecastService
-from domain.participant import Participant
+from domain.client import Client
+from domain.purchase import Purchase
 from infrastructure.numpy_dask_distribution import (
     NumpyDaskDistributionCalculator,
 )
 
 
 def test_recast_service():
-
     calculator = NumpyDaskDistributionCalculator()
 
     service = RecastService(
@@ -524,185 +559,326 @@ def test_recast_service():
         max_percentage=Decimal("0.25"),
     )
 
-    participants = [
-        Participant("user_1", Decimal(10)),
-        Participant("user_2", Decimal(20)),
-        Participant("user_3", Decimal(30)),
-        Participant("user_4", Decimal(40)),
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
     ]
 
-    result = service.execute(participants)
+    result = service.execute(purchases)
 
     assert len(result) == 4
-
-    assert result[0].id == "user_1"
-
-    assert all(item.value >= Decimal(0) for item in result)
+    assert all(isinstance(purchase, Purchase) for purchase in result)
 
 
-===== FILE: ./tests/application/test_participant_dto.py =====
-# tests/application/test_participant_dto.py
+def test_recast_service_preserves_purchase_identity():
+    calculator = NumpyDaskDistributionCalculator()
 
-from decimal import Decimal
-
-from application.dto.participant_dto import (
-    ParticipantRequest,
-    ParticipantResponse,
-    RecastRequest,
-    RecastResponse,
-)
-
-
-def test_participant_request_dto():
-
-    dto = ParticipantRequest(id="user_1", value=Decimal("100.00"))
-
-    assert dto.id == "user_1"
-
-    assert dto.value == Decimal("100.00")
-
-
-def test_recast_request_dto():
-
-    request = RecastRequest(
-        items=[ParticipantRequest(id="user_1", value=Decimal("50.00"))]
+    service = RecastService(
+        calculator=calculator,
+        scale_factor=Decimal("0.1"),
+        max_percentage=Decimal("0.25"),
     )
 
-    assert len(request.items) == 1
+    client = Client.create()
 
-    assert request.items[0].id == "user_1"
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    result = service.execute(purchases)
+
+    assert [item.id for item in result] == [item.id for item in purchases]
 
 
-def test_participant_response_dto():
+def test_recast_service_preserves_client_id():
+    calculator = NumpyDaskDistributionCalculator()
 
-    response = ParticipantResponse(id="user_2", value=Decimal("25.00"))
-
-    assert response.id == "user_2"
-
-    assert response.value == Decimal("25.00")
-
-
-def test_recast_response_dto():
-
-    response = RecastResponse(
-        items=[ParticipantResponse(id="user_3", value=Decimal("10.00"))]
+    service = RecastService(
+        calculator=calculator,
+        scale_factor=Decimal("0.1"),
+        max_percentage=Decimal("0.25"),
     )
 
-    assert len(response.items) == 1
+    client = Client.create()
 
-    assert response.items[0].value == Decimal("10.00")
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    result = service.execute(purchases)
+
+    assert all(item.client_id == client.id for item in result)
 
 
-===== FILE: ./tests/application/test_participant_mapper.py =====
-# tests/application/test_participant_mapper.py
+def test_recast_service_returns_decimal_values():
+    calculator = NumpyDaskDistributionCalculator()
 
+    service = RecastService(
+        calculator=calculator,
+        scale_factor=Decimal("0.1"),
+        max_percentage=Decimal("0.25"),
+    )
+
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    result = service.execute(purchases)
+
+    assert all(isinstance(item.value, Decimal) for item in result)
+
+
+===== FILE: ./tests/application/test_purchase_mapper.py =====
 from decimal import Decimal
+from uuid import uuid4
 
-from application.dto.participant_dto import (
-    ParticipantRequest,
-)
-from application.dto.participant_mapper import (
+from application.dto.purchase_dto import PurchaseRequest
+from application.dto.purchase_mapper import (
     to_domain,
     to_response,
 )
-from domain.participant import Participant
+from domain.purchase import Purchase
 
 
 def test_to_domain_mapper():
+    purchase_id = uuid4()
+    client_id = uuid4()
 
-    dto = ParticipantRequest(id="user_1", value=Decimal("100.00"))
+    dto = PurchaseRequest(
+        id=purchase_id,
+        client_id=client_id,
+        value=Decimal("100.00"),
+    )
 
-    participant = to_domain(dto)
+    purchase = to_domain(dto)
 
-    assert isinstance(participant, Participant)
-
-    assert participant.id == "user_1"
-
-    assert participant.value == Decimal("100.00")
+    assert isinstance(purchase, Purchase)
+    assert purchase.id == purchase_id
+    assert purchase.client_id == client_id
+    assert purchase.value == Decimal("100.00")
 
 
 def test_to_response_mapper():
+    purchase_id = uuid4()
+    client_id = uuid4()
 
-    participant = Participant(id="user_2", value=Decimal("200.00"))
+    purchase = Purchase(
+        id=purchase_id,
+        client_id=client_id,
+        value=Decimal("200.00"),
+    )
 
-    response = to_response(participant)
+    response = to_response(purchase)
 
-    assert response.id == "user_2"
-
+    assert response.id == purchase_id
+    assert response.client_id == client_id
     assert response.value == Decimal("200.00")
 
 
 ===== FILE: ./tests/application/__init__.py =====
 
 
-===== FILE: ./tests/infrastructure/test_numpy_dask_distribution.py =====
-# tests/infrastructure/test_numpy_dask_distribution.py
+===== FILE: ./tests/application/test_purchase_dto.py =====
+from decimal import Decimal
+from uuid import uuid4
 
+from application.dto.purchase_dto import (
+    PurchaseRequest,
+    PurchaseResponse,
+    RecastRequest,
+    RecastResponse,
+)
+
+
+def test_purchase_request_dto():
+    purchase_id = uuid4()
+    client_id = uuid4()
+
+    dto = PurchaseRequest(
+        id=purchase_id,
+        client_id=client_id,
+        value=Decimal("100.00"),
+    )
+
+    assert dto.id == purchase_id
+    assert dto.client_id == client_id
+    assert dto.value == Decimal("100.00")
+
+
+def test_recast_request_dto():
+    purchase_id = uuid4()
+    client_id = uuid4()
+
+    request = RecastRequest(
+        items=[
+            PurchaseRequest(
+                id=purchase_id,
+                client_id=client_id,
+                value=Decimal("50.00"),
+            )
+        ]
+    )
+
+    assert len(request.items) == 1
+    assert request.items[0].id == purchase_id
+    assert request.items[0].client_id == client_id
+
+
+def test_purchase_response_dto():
+    purchase_id = uuid4()
+    client_id = uuid4()
+
+    response = PurchaseResponse(
+        id=purchase_id,
+        client_id=client_id,
+        value=Decimal("25.00"),
+    )
+
+    assert response.id == purchase_id
+    assert response.client_id == client_id
+    assert response.value == Decimal("25.00")
+
+
+def test_recast_response_dto():
+    purchase_id = uuid4()
+    client_id = uuid4()
+
+    response = RecastResponse(
+        items=[
+            PurchaseResponse(
+                id=purchase_id,
+                client_id=client_id,
+                value=Decimal("10.00"),
+            )
+        ]
+    )
+
+    assert len(response.items) == 1
+    assert response.items[0].id == purchase_id
+    assert response.items[0].client_id == client_id
+
+
+===== FILE: ./tests/infrastructure/test_numpy_dask_distribution.py =====
 from decimal import Decimal
 
 import pytest
 
-from domain.participant import Participant
+from domain.client import Client
+from domain.purchase import Purchase
 from infrastructure.numpy_dask_distribution import (
     NumpyDaskDistributionCalculator,
 )
 
 
 def test_numpy_dask_calculator():
-
     calculator = NumpyDaskDistributionCalculator()
 
-    participants = [
-        Participant("1", Decimal(10)),
-        Participant("2", Decimal(20)),
-        Participant("3", Decimal(30)),
-        Participant("4", Decimal(40)),
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
     ]
 
-    result = calculator.calculate(participants, Decimal("0.1"))
+    result = calculator.calculate(
+        purchases,
+        Decimal("0.1"),
+    )
 
     assert len(result) == 4
+    assert all(isinstance(item, Purchase) for item in result)
 
-    assert all(isinstance(item, Participant) for item in result)
 
-
-def test_calculator_preserves_ids():
-
+def test_calculator_preserves_purchase_ids():
     calculator = NumpyDaskDistributionCalculator()
 
-    participants = [
-        Participant("user_1", Decimal(10)),
-        Participant("user_2", Decimal(20)),
-        Participant("user_3", Decimal(30)),
-        Participant("user_4", Decimal(40)),
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
     ]
 
-    result = calculator.calculate(participants)
+    result = calculator.calculate(purchases)
 
-    assert result[0].id == "user_1"
-    assert result[3].id == "user_4"
+    assert result[0].id == purchases[0].id
+    assert result[3].id == purchases[3].id
+
+
+def test_calculator_preserves_client_ids():
+    calculator = NumpyDaskDistributionCalculator()
+
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    result = calculator.calculate(purchases)
+
+    assert all(purchase.client_id == client.id for purchase in result)
+
+
+def test_calculator_returns_decimal_values():
+    calculator = NumpyDaskDistributionCalculator()
+
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    result = calculator.calculate(purchases)
+
+    assert all(isinstance(purchase.value, Decimal) for purchase in result)
 
 
 def test_calculator_rejects_small_list():
-
     calculator = NumpyDaskDistributionCalculator()
 
-    participants = [
-        Participant("1", Decimal(10)),
-        Participant("2", Decimal(20)),
-        Participant("3", Decimal(30)),
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
     ]
 
     with pytest.raises(ValueError):
-
-        calculator.calculate(participants)
+        calculator.calculate(purchases)
 
 
 ===== FILE: ./tests/infrastructure/__init__.py =====
 
 
 ===== FILE: ./tests/api/test_api.py =====
-# tests/api/test_api.py
+from decimal import Decimal
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
@@ -712,15 +888,34 @@ client = TestClient(app)
 
 
 def test_recast_endpoint():
+    purchase_ids = [uuid4() for _ in range(4)]
+
+    client_id = uuid4()
 
     response = client.post(
         "/recast",
         json={
             "items": [
-                {"id": "user_1", "value": "10.00"},
-                {"id": "user_2", "value": "20.00"},
-                {"id": "user_3", "value": "30.00"},
-                {"id": "user_4", "value": "40.00"},
+                {
+                    "id": str(purchase_ids[0]),
+                    "client_id": str(client_id),
+                    "value": "10.00",
+                },
+                {
+                    "id": str(purchase_ids[1]),
+                    "client_id": str(client_id),
+                    "value": "20.00",
+                },
+                {
+                    "id": str(purchase_ids[2]),
+                    "client_id": str(client_id),
+                    "value": "30.00",
+                },
+                {
+                    "id": str(purchase_ids[3]),
+                    "client_id": str(client_id),
+                    "value": "40.00",
+                },
             ]
         },
     )
@@ -730,15 +925,140 @@ def test_recast_endpoint():
     data = response.json()
 
     assert "items" in data
-
     assert len(data["items"]) == 4
 
-    assert data["items"][0]["id"] == "user_1"
+    assert data["items"][0]["id"] == str(purchase_ids[0])
+    assert data["items"][0]["client_id"] == str(client_id)
+
+
+def test_recast_endpoint_preserves_purchase_ids():
+    purchase_ids = [uuid4() for _ in range(4)]
+
+    client_id = uuid4()
+
+    response = client.post(
+        "/recast",
+        json={
+            "items": [
+                {
+                    "id": str(purchase_ids[0]),
+                    "client_id": str(client_id),
+                    "value": "10.00",
+                },
+                {
+                    "id": str(purchase_ids[1]),
+                    "client_id": str(client_id),
+                    "value": "20.00",
+                },
+                {
+                    "id": str(purchase_ids[2]),
+                    "client_id": str(client_id),
+                    "value": "30.00",
+                },
+                {
+                    "id": str(purchase_ids[3]),
+                    "client_id": str(client_id),
+                    "value": "40.00",
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()["items"]
+
+    assert [item["id"] for item in result] == [
+        str(purchase_id) for purchase_id in purchase_ids
+    ]
+
+
+def test_recast_endpoint_preserves_client_id():
+    client_id = uuid4()
+
+    response = client.post(
+        "/recast",
+        json={
+            "items": [
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(client_id),
+                    "value": "10.00",
+                },
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(client_id),
+                    "value": "20.00",
+                },
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(client_id),
+                    "value": "30.00",
+                },
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(client_id),
+                    "value": "40.00",
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()["items"]
+
+    assert all(item["client_id"] == str(client_id) for item in result)
+
+
+def test_recast_endpoint_returns_decimal_values():
+    client_id = uuid4()
+
+    response = client.post(
+        "/recast",
+        json={
+            "items": [
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(client_id),
+                    "value": "10.00",
+                },
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(client_id),
+                    "value": "20.00",
+                },
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(client_id),
+                    "value": "30.00",
+                },
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(client_id),
+                    "value": "40.00",
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()["items"]
+
+    for item in result:
+        Decimal(item["value"])
 
 
 ===== FILE: ./tests/api/__init__.py =====
 
 
 ===== FILE: ./tests/__init__.py =====
+
+
+===== FILE: ./vulture_whitelist.py =====
+from api.main import recast_values
+
+__all__ = ["recast_values"]
 
 
