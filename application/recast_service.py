@@ -22,7 +22,10 @@ class RecastService:
         purchases: list[Purchase],
     ) -> list[Purchase]:
 
-        calculated_purchases = self.calculator.calculate(purchases)
+        calculated_purchases = self.calculator.calculate(
+            purchases,
+            scale_factor=self.scale_factor,
+        )
 
         calculated_values = [purchase.value for purchase in calculated_purchases]
 
