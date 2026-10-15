@@ -1,6 +1,6 @@
 PROJECT EXPORT
 ================
-Дата и время экспорта: Mon Aug 10 17:12:40 MSK 2026
+Дата и время экспорта: Thu Oct 15 03:38:18 MSK 2026
 
 ===== FILE: ./domain/distribution.py =====
 from decimal import ROUND_HALF_UP, Decimal
@@ -78,6 +78,7 @@ class DistributionLimiter:
 
 
 ===== FILE: ./domain/distribution_calculator.py =====
+from decimal import Decimal
 from typing import Protocol
 
 from domain.purchase import Purchase
@@ -88,10 +89,8 @@ class DistributionCalculator(Protocol):
     def calculate(
         self,
         purchases: list[Purchase],
+        scale_factor: Decimal,
     ) -> list[Purchase]: ...
-
-
-===== FILE: ./domain/__init__.py =====
 
 
 ===== FILE: ./domain/client.py =====
@@ -106,6 +105,9 @@ class Client:
     @classmethod
     def create(cls) -> "Client":
         return cls(id=uuid4())
+
+
+===== FILE: ./domain/__init__.py =====
 
 
 ===== FILE: ./domain/purchase.py =====
@@ -158,7 +160,10 @@ class RecastService:
         purchases: list[Purchase],
     ) -> list[Purchase]:
 
-        calculated_purchases = self.calculator.calculate(purchases)
+        calculated_purchases = self.calculator.calculate(
+            purchases,
+            scale_factor=self.scale_factor,
+        )
 
         calculated_values = [purchase.value for purchase in calculated_purchases]
 
@@ -166,33 +171,6 @@ class RecastService:
             purchases,
             calculated_values,
         )
-
-
-===== FILE: ./application/dto/purchase_mapper.py =====
-from application.dto.purchase_dto import (
-    PurchaseRequest,
-    PurchaseResponse,
-)
-from domain.purchase import Purchase
-
-
-def to_domain(dto: PurchaseRequest) -> Purchase:
-    return Purchase(
-        id=dto.id,
-        client_id=dto.client_id,
-        value=dto.value,
-    )
-
-
-def to_response(purchase: Purchase) -> PurchaseResponse:
-    return PurchaseResponse(
-        id=purchase.id,
-        client_id=purchase.client_id,
-        value=purchase.value,
-    )
-
-
-===== FILE: ./application/dto/__init__.py =====
 
 
 ===== FILE: ./application/dto/purchase_dto.py =====
@@ -220,6 +198,33 @@ class PurchaseResponse(BaseModel):
 
 class RecastResponse(BaseModel):
     items: list[PurchaseResponse]
+
+
+===== FILE: ./application/dto/purchase_mapper.py =====
+from application.dto.purchase_dto import (
+    PurchaseRequest,
+    PurchaseResponse,
+)
+from domain.purchase import Purchase
+
+
+def to_domain(dto: PurchaseRequest) -> Purchase:
+    return Purchase(
+        id=dto.id,
+        client_id=dto.client_id,
+        value=dto.value,
+    )
+
+
+def to_response(purchase: Purchase) -> PurchaseResponse:
+    return PurchaseResponse(
+        id=purchase.id,
+        client_id=purchase.client_id,
+        value=purchase.value,
+    )
+
+
+===== FILE: ./application/dto/__init__.py =====
 
 
 ===== FILE: ./application/__init__.py =====
@@ -421,9 +426,6 @@ def test_distribution_calculator_preserves_purchase_ids():
     ]
 
 
-===== FILE: ./tests/domain/__init__.py =====
-
-
 ===== FILE: ./tests/domain/test_client.py =====
 from uuid import UUID
 
@@ -491,6 +493,9 @@ def test_purchase_has_own_id():
 
     assert purchase_1.id != purchase_2.id
     assert purchase_1.client_id == purchase_2.client_id
+
+
+===== FILE: ./tests/domain/__init__.py =====
 
 
 ===== FILE: ./tests/domain/test_client_purchases.py =====
@@ -643,56 +648,6 @@ def test_recast_service_returns_decimal_values():
     assert all(isinstance(item.value, Decimal) for item in result)
 
 
-===== FILE: ./tests/application/test_purchase_mapper.py =====
-from decimal import Decimal
-from uuid import uuid4
-
-from application.dto.purchase_dto import PurchaseRequest
-from application.dto.purchase_mapper import (
-    to_domain,
-    to_response,
-)
-from domain.purchase import Purchase
-
-
-def test_to_domain_mapper():
-    purchase_id = uuid4()
-    client_id = uuid4()
-
-    dto = PurchaseRequest(
-        id=purchase_id,
-        client_id=client_id,
-        value=Decimal("100.00"),
-    )
-
-    purchase = to_domain(dto)
-
-    assert isinstance(purchase, Purchase)
-    assert purchase.id == purchase_id
-    assert purchase.client_id == client_id
-    assert purchase.value == Decimal("100.00")
-
-
-def test_to_response_mapper():
-    purchase_id = uuid4()
-    client_id = uuid4()
-
-    purchase = Purchase(
-        id=purchase_id,
-        client_id=client_id,
-        value=Decimal("200.00"),
-    )
-
-    response = to_response(purchase)
-
-    assert response.id == purchase_id
-    assert response.client_id == client_id
-    assert response.value == Decimal("200.00")
-
-
-===== FILE: ./tests/application/__init__.py =====
-
-
 ===== FILE: ./tests/application/test_purchase_dto.py =====
 from decimal import Decimal
 from uuid import uuid4
@@ -771,6 +726,96 @@ def test_recast_response_dto():
     assert len(response.items) == 1
     assert response.items[0].id == purchase_id
     assert response.items[0].client_id == client_id
+
+
+===== FILE: ./tests/application/test_purchase_mapper.py =====
+from decimal import Decimal
+from uuid import uuid4
+
+from application.dto.purchase_dto import PurchaseRequest
+from application.dto.purchase_mapper import (
+    to_domain,
+    to_response,
+)
+from domain.purchase import Purchase
+
+
+def test_to_domain_mapper():
+    purchase_id = uuid4()
+    client_id = uuid4()
+
+    dto = PurchaseRequest(
+        id=purchase_id,
+        client_id=client_id,
+        value=Decimal("100.00"),
+    )
+
+    purchase = to_domain(dto)
+
+    assert isinstance(purchase, Purchase)
+    assert purchase.id == purchase_id
+    assert purchase.client_id == client_id
+    assert purchase.value == Decimal("100.00")
+
+
+def test_to_response_mapper():
+    purchase_id = uuid4()
+    client_id = uuid4()
+
+    purchase = Purchase(
+        id=purchase_id,
+        client_id=client_id,
+        value=Decimal("200.00"),
+    )
+
+    response = to_response(purchase)
+
+    assert response.id == purchase_id
+    assert response.client_id == client_id
+    assert response.value == Decimal("200.00")
+
+
+===== FILE: ./tests/application/__init__.py =====
+
+
+===== FILE: ./tests/application/test_scale_factor.py =====
+from decimal import Decimal
+
+from application.recast_service import RecastService
+from domain.client import Client
+from domain.purchase import Purchase
+
+
+class FakeCalculator:
+
+    def __init__(self):
+        self.received_scale_factor = None
+
+    def calculate(self, purchases, scale_factor):
+        self.received_scale_factor = scale_factor
+        return purchases
+
+
+def test_service_passes_scale_factor_to_calculator():
+    calculator = FakeCalculator()
+
+    service = RecastService(
+        calculator=calculator,
+        scale_factor=Decimal("0.2"),
+    )
+
+    client = Client.create()
+
+    purchases = [
+        Purchase.create(client.id, Decimal(10)),
+        Purchase.create(client.id, Decimal(20)),
+        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, Decimal(40)),
+    ]
+
+    service.execute(purchases)
+
+    assert calculator.received_scale_factor == Decimal("0.2")
 
 
 ===== FILE: ./tests/infrastructure/test_numpy_dask_distribution.py =====
