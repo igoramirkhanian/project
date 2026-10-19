@@ -35,6 +35,9 @@ class NumpyDaskDistributionCalculator:
 
             sublist = input_array[: index + 1]
 
+            if total_sum == 0:
+                return np.zeros(index + 1).tolist()
+
             distributed = input_array[index] * (sublist / total_sum)
 
             return distributed.tolist()
