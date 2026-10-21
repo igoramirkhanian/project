@@ -1,8 +1,6 @@
 from decimal import Decimal
 
 import numpy as np
-from dask.base import compute
-from dask.delayed import delayed
 
 from domain.purchase import Purchase
 
@@ -18,37 +16,24 @@ class NumpyDaskDistributionCalculator:
         if len(purchases) <= 3:
             raise ValueError("Input list must have more than 3 items")
 
-        values = [purchase.value for purchase in purchases]
+        values = np.fromiter(
+            (float(purchase.value) for purchase in purchases),
+            dtype=np.float64,
+            count=len(purchases),
+        )
 
-        float_list = [float(value) for value in values]
+        scaled_values = values * float(scale_factor)
 
-        input_array = np.array(float_list) * float(scale_factor)
+        prefix_sums = np.cumsum(scaled_values)
 
-        prefix_sums = np.cumsum(input_array)
+        ratios = np.divide(
+            scaled_values,
+            prefix_sums,
+            out=np.zeros_like(scaled_values),
+            where=prefix_sums != 0,
+        )
 
-        result = np.zeros_like(input_array)
-
-        @delayed
-        def process_index(index):
-
-            total_sum = prefix_sums[index]
-
-            sublist = input_array[: index + 1]
-
-            if total_sum == 0:
-                return np.zeros(index + 1).tolist()
-
-            distributed = input_array[index] * (sublist / total_sum)
-
-            return distributed.tolist()
-
-        tasks = [process_index(i) for i in range(len(input_array))]
-
-        distributed_values = compute(*tasks)
-
-        for index, values in enumerate(distributed_values):
-
-            result[: index + 1] += values
+        result = scaled_values * np.cumsum(ratios[::-1])[::-1]
 
         return [
             Purchase(
@@ -56,8 +41,5 @@ class NumpyDaskDistributionCalculator:
                 client_id=purchase.client_id,
                 value=Decimal(str(value)),
             )
-            for purchase, value in zip(
-                purchases,
-                result.tolist(),
-            )
+            for purchase, value in zip(purchases, result)
         ]

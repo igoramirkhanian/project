@@ -1,6 +1,6 @@
 PROJECT EXPORT
 ================
-Дата и время экспорта: Thu Oct 15 03:38:18 MSK 2026
+Дата и время экспорта: Thu Oct 22 02:33:48 MSK 2026
 
 ===== FILE: ./domain/distribution.py =====
 from decimal import ROUND_HALF_UP, Decimal
@@ -234,8 +234,6 @@ def to_response(purchase: Purchase) -> PurchaseResponse:
 from decimal import Decimal
 
 import numpy as np
-from dask.base import compute
-from dask.delayed import delayed
 
 from domain.purchase import Purchase
 
@@ -251,34 +249,24 @@ class NumpyDaskDistributionCalculator:
         if len(purchases) <= 3:
             raise ValueError("Input list must have more than 3 items")
 
-        values = [purchase.value for purchase in purchases]
+        values = np.fromiter(
+            (float(purchase.value) for purchase in purchases),
+            dtype=np.float64,
+            count=len(purchases),
+        )
 
-        float_list = [float(value) for value in values]
+        scaled_values = values * float(scale_factor)
 
-        input_array = np.array(float_list) * float(scale_factor)
+        prefix_sums = np.cumsum(scaled_values)
 
-        prefix_sums = np.cumsum(input_array)
+        ratios = np.divide(
+            scaled_values,
+            prefix_sums,
+            out=np.zeros_like(scaled_values),
+            where=prefix_sums != 0,
+        )
 
-        result = np.zeros_like(input_array)
-
-        @delayed
-        def process_index(index):
-
-            total_sum = prefix_sums[index]
-
-            sublist = input_array[: index + 1]
-
-            distributed = input_array[index] * (sublist / total_sum)
-
-            return distributed.tolist()
-
-        tasks = [process_index(i) for i in range(len(input_array))]
-
-        distributed_values = compute(*tasks)
-
-        for index, values in enumerate(distributed_values):
-
-            result[: index + 1] += values
+        result = scaled_values * np.cumsum(ratios[::-1])[::-1]
 
         return [
             Purchase(
@@ -286,10 +274,7 @@ class NumpyDaskDistributionCalculator:
                 client_id=purchase.client_id,
                 value=Decimal(str(value)),
             )
-            for purchase, value in zip(
-                purchases,
-                result.tolist(),
-            )
+            for purchase, value in zip(purchases, result)
         ]
 
 
@@ -1101,9 +1086,160 @@ def test_recast_endpoint_returns_decimal_values():
 ===== FILE: ./tests/__init__.py =====
 
 
+===== FILE: ./tests/integration/test_recast_flow.py =====
+from decimal import Decimal
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+
+from api.main import app
+
+
+def test_recast_full_integration_flow():
+    client = TestClient(app)
+
+    client_id = uuid4()
+
+    purchase_values = [
+        Decimal("10.00"),
+        Decimal("20.00"),
+        Decimal("30.00"),
+        Decimal("40.00"),
+    ]
+
+    purchase_ids = [uuid4() for _ in purchase_values]
+
+    response = client.post(
+        "/recast",
+        json={
+            "items": [
+                {
+                    "id": str(purchase_id),
+                    "client_id": str(client_id),
+                    "value": str(value),
+                }
+                for purchase_id, value in zip(
+                    purchase_ids,
+                    purchase_values,
+                )
+            ]
+        },
+    )
+
+    # API должен успешно обработать запрос.
+    assert response.status_code == 200
+
+    result = response.json()["items"]
+
+    # Количество покупок не должно измениться.
+    assert len(result) == len(purchase_values)
+
+    for item, purchase_id, original_value in zip(
+        result,
+        purchase_ids,
+        purchase_values,
+    ):
+        # Идентификаторы должны сохраниться.
+        assert item["id"] == str(purchase_id)
+        assert item["client_id"] == str(client_id)
+
+        # Результат должен быть числом.
+        actual_value = Decimal(item["value"])
+
+        # Результат не должен быть отрицательным.
+        assert actual_value >= Decimal(0)
+
+        # Максимум распределения — 25% стоимости покупки.
+        max_allowed = original_value * Decimal("0.25")
+
+        assert actual_value <= max_allowed
+
+
+def test_recast_with_zero_value_purchase():
+    client = TestClient(app)
+
+    client_id = uuid4()
+
+    values = [
+        Decimal("0.00"),
+        Decimal("20.00"),
+        Decimal("30.00"),
+        Decimal("40.00"),
+    ]
+
+    purchase_ids = [uuid4() for _ in values]
+
+    response = client.post(
+        "/recast",
+        json={
+            "items": [
+                {
+                    "id": str(purchase_id),
+                    "client_id": str(client_id),
+                    "value": str(value),
+                }
+                for purchase_id, value in zip(
+                    purchase_ids,
+                    values,
+                )
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()["items"]
+
+    assert len(result) == len(values)
+
+    # Покупка с нулевой стоимостью должна остаться нулевой.
+    assert result[0]["id"] == str(purchase_ids[0])
+    assert Decimal(result[0]["value"]) == Decimal("0.00")
+
+    # Все результаты должны соблюдать лимит 25%.
+    for item, original_value in zip(result, values):
+        actual_value = Decimal(item["value"])
+
+        assert actual_value >= Decimal("0.00")
+        assert actual_value <= original_value * Decimal("0.25")
+
+
 ===== FILE: ./vulture_whitelist.py =====
 from api.main import recast_values
 
 __all__ = ["recast_values"]
+
+
+===== FILE: ./benchmark.py =====
+from decimal import Decimal
+from time import perf_counter
+from uuid import uuid4
+
+from domain.purchase import Purchase
+from infrastructure.numpy_dask_distribution import (
+    NumpyDaskDistributionCalculator,
+)
+
+calculator = NumpyDaskDistributionCalculator()
+
+for size in (1_000, 10_000, 100_000):
+    purchases = [
+        Purchase(
+            id=uuid4(),
+            client_id=uuid4(),
+            value=Decimal("100.00"),
+        )
+        for _ in range(size)
+    ]
+
+    start = perf_counter()
+    result = calculator.calculate(purchases)
+    elapsed = perf_counter() - start
+
+    print(
+        f"Покупок: {size:>7} | "
+        f"Время: {elapsed:.4f} сек. | "
+        f"Результатов: {len(result)}"
+    )
 
 
