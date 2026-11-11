@@ -12,10 +12,12 @@ def test_recast_endpoint():
     purchase_ids = [uuid4() for _ in range(4)]
 
     client_id = uuid4()
+    store_id = uuid4()
 
     response = client.post(
         "/recast",
         json={
+            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(purchase_ids[0]),
@@ -37,7 +39,7 @@ def test_recast_endpoint():
                     "client_id": str(client_id),
                     "value": "40.00",
                 },
-            ]
+            ],
         },
     )
 
@@ -56,10 +58,12 @@ def test_recast_endpoint_preserves_purchase_ids():
     purchase_ids = [uuid4() for _ in range(4)]
 
     client_id = uuid4()
+    store_id = uuid4()
 
     response = client.post(
         "/recast",
         json={
+            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(purchase_ids[0]),
@@ -81,7 +85,7 @@ def test_recast_endpoint_preserves_purchase_ids():
                     "client_id": str(client_id),
                     "value": "40.00",
                 },
-            ]
+            ],
         },
     )
 
@@ -96,10 +100,12 @@ def test_recast_endpoint_preserves_purchase_ids():
 
 def test_recast_endpoint_preserves_client_id():
     client_id = uuid4()
+    store_id = uuid4()
 
     response = client.post(
         "/recast",
         json={
+            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(uuid4()),
@@ -121,7 +127,7 @@ def test_recast_endpoint_preserves_client_id():
                     "client_id": str(client_id),
                     "value": "40.00",
                 },
-            ]
+            ],
         },
     )
 
@@ -134,10 +140,12 @@ def test_recast_endpoint_preserves_client_id():
 
 def test_recast_endpoint_returns_decimal_values():
     client_id = uuid4()
+    store_id = uuid4()
 
     response = client.post(
         "/recast",
         json={
+            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(uuid4()),
@@ -159,7 +167,7 @@ def test_recast_endpoint_returns_decimal_values():
                     "client_id": str(client_id),
                     "value": "40.00",
                 },
-            ]
+            ],
         },
     )
 
@@ -169,3 +177,21 @@ def test_recast_endpoint_returns_decimal_values():
 
     for item in result:
         Decimal(item["value"])
+
+
+def test_recast_endpoint_requires_store_id():
+    response = client.post(
+        "/recast",
+        json={
+            "items": [
+                {
+                    "id": str(uuid4()),
+                    "client_id": str(uuid4()),
+                    "value": "10.00",
+                }
+                for _ in range(4)
+            ]
+        },
+    )
+
+    assert response.status_code == 422

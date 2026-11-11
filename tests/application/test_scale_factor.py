@@ -3,6 +3,7 @@ from decimal import Decimal
 from application.recast_service import RecastService
 from domain.client import Client
 from domain.purchase import Purchase
+from domain.store import Store
 
 
 class FakeCalculator:
@@ -24,12 +25,13 @@ def test_service_passes_scale_factor_to_calculator():
     )
 
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
     service.execute(purchases)

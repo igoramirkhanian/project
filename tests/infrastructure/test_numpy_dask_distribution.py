@@ -4,6 +4,7 @@ import pytest
 
 from domain.client import Client
 from domain.purchase import Purchase
+from domain.store import Store
 from infrastructure.numpy_dask_distribution import (
     NumpyDaskDistributionCalculator,
 )
@@ -13,18 +14,16 @@ def test_numpy_dask_calculator():
     calculator = NumpyDaskDistributionCalculator()
 
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
-    result = calculator.calculate(
-        purchases,
-        Decimal("0.1"),
-    )
+    result = calculator.calculate(purchases, Decimal("0.1"))
 
     assert len(result) == 4
     assert all(isinstance(item, Purchase) for item in result)
@@ -32,14 +31,14 @@ def test_numpy_dask_calculator():
 
 def test_calculator_preserves_purchase_ids():
     calculator = NumpyDaskDistributionCalculator()
-
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
     result = calculator.calculate(purchases)
@@ -50,14 +49,14 @@ def test_calculator_preserves_purchase_ids():
 
 def test_calculator_preserves_client_ids():
     calculator = NumpyDaskDistributionCalculator()
-
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
     result = calculator.calculate(purchases)
@@ -65,16 +64,33 @@ def test_calculator_preserves_client_ids():
     assert all(purchase.client_id == client.id for purchase in result)
 
 
-def test_calculator_returns_decimal_values():
+def test_calculator_preserves_store_ids():
     calculator = NumpyDaskDistributionCalculator()
-
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
+    ]
+
+    result = calculator.calculate(purchases)
+
+    assert all(purchase.store_id == store.id for purchase in result)
+
+
+def test_calculator_returns_decimal_values():
+    calculator = NumpyDaskDistributionCalculator()
+    client = Client.create()
+    store = Store.create()
+
+    purchases = [
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
     result = calculator.calculate(purchases)
@@ -84,13 +100,13 @@ def test_calculator_returns_decimal_values():
 
 def test_calculator_rejects_small_list():
     calculator = NumpyDaskDistributionCalculator()
-
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
     ]
 
     with pytest.raises(ValueError):

@@ -8,12 +8,14 @@ from infrastructure.numpy_dask_distribution import (
 )
 
 calculator = NumpyDaskDistributionCalculator()
+store_id = uuid4()
 
 for size in (1_000, 10_000, 100_000):
     purchases = [
         Purchase(
             id=uuid4(),
             client_id=uuid4(),
+            store_id=store_id,
             value=Decimal("100.00"),
         )
         for _ in range(size)

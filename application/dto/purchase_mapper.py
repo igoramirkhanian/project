@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from application.dto.purchase_dto import (
     PurchaseRequest,
     PurchaseResponse,
@@ -5,10 +7,14 @@ from application.dto.purchase_dto import (
 from domain.purchase import Purchase
 
 
-def to_domain(dto: PurchaseRequest) -> Purchase:
+def to_domain(
+    dto: PurchaseRequest,
+    store_id: UUID,
+) -> Purchase:
     return Purchase(
         id=dto.id,
         client_id=dto.client_id,
+        store_id=store_id,
         value=dto.value,
     )
 

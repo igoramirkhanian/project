@@ -10,6 +10,7 @@ def test_recast_full_integration_flow():
     client = TestClient(app)
 
     client_id = uuid4()
+    store_id = uuid4()
 
     purchase_values = [
         Decimal("10.00"),
@@ -23,6 +24,7 @@ def test_recast_full_integration_flow():
     response = client.post(
         "/recast",
         json={
+            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(purchase_id),
@@ -33,7 +35,7 @@ def test_recast_full_integration_flow():
                     purchase_ids,
                     purchase_values,
                 )
-            ]
+            ],
         },
     )
 
@@ -70,6 +72,7 @@ def test_recast_with_zero_value_purchase():
     client = TestClient(app)
 
     client_id = uuid4()
+    store_id = uuid4()
 
     values = [
         Decimal("0.00"),
@@ -83,6 +86,7 @@ def test_recast_with_zero_value_purchase():
     response = client.post(
         "/recast",
         json={
+            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(purchase_id),
@@ -93,7 +97,7 @@ def test_recast_with_zero_value_purchase():
                     purchase_ids,
                     values,
                 )
-            ]
+            ],
         },
     )
 
@@ -113,3 +117,25 @@ def test_recast_with_zero_value_purchase():
 
         assert actual_value >= Decimal("0.00")
         assert actual_value <= original_value * Decimal("0.25")
+
+
+def test_recast_preserves_store_id():
+    from application.dto.purchase_dto import PurchaseRequest
+    from application.dto.purchase_mapper import to_domain
+    from domain.store import Store
+
+    client_id = uuid4()
+    store = Store.create()
+
+    requests = [
+        PurchaseRequest(
+            id=uuid4(),
+            client_id=client_id,
+            value=Decimal(value),
+        )
+        for value in ("10.00", "20.00", "30.00", "40.00")
+    ]
+
+    purchases = [to_domain(item, store.id) for item in requests]
+
+    assert all(purchase.store_id == store.id for purchase in purchases)

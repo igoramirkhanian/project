@@ -60,6 +60,7 @@ class DistributionLimiter:
             Purchase(
                 id=purchase.id,
                 client_id=purchase.client_id,
+                store_id=purchase.store_id,
                 value=value.quantize(
                     MONEY_PLACES,
                     rounding=ROUND_HALF_UP,

@@ -11,6 +11,7 @@ class PurchaseRequest(BaseModel):
 
 
 class RecastRequest(BaseModel):
+    store_id: UUID
     items: list[PurchaseRequest]
 
 

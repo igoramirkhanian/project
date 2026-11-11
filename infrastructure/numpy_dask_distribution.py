@@ -39,6 +39,7 @@ class NumpyDaskDistributionCalculator:
             Purchase(
                 id=purchase.id,
                 client_id=purchase.client_id,
+                store_id=purchase.store_id,
                 value=Decimal(str(value)),
             )
             for purchase, value in zip(purchases, result)

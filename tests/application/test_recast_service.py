@@ -3,6 +3,7 @@ from decimal import Decimal
 from application.recast_service import RecastService
 from domain.client import Client
 from domain.purchase import Purchase
+from domain.store import Store
 from infrastructure.numpy_dask_distribution import (
     NumpyDaskDistributionCalculator,
 )
@@ -10,7 +11,6 @@ from infrastructure.numpy_dask_distribution import (
 
 def test_recast_service():
     calculator = NumpyDaskDistributionCalculator()
-
     service = RecastService(
         calculator=calculator,
         scale_factor=Decimal("0.1"),
@@ -18,12 +18,13 @@ def test_recast_service():
     )
 
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
     result = service.execute(purchases)
@@ -34,7 +35,6 @@ def test_recast_service():
 
 def test_recast_service_preserves_purchase_identity():
     calculator = NumpyDaskDistributionCalculator()
-
     service = RecastService(
         calculator=calculator,
         scale_factor=Decimal("0.1"),
@@ -42,12 +42,13 @@ def test_recast_service_preserves_purchase_identity():
     )
 
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
     result = service.execute(purchases)
@@ -57,7 +58,6 @@ def test_recast_service_preserves_purchase_identity():
 
 def test_recast_service_preserves_client_id():
     calculator = NumpyDaskDistributionCalculator()
-
     service = RecastService(
         calculator=calculator,
         scale_factor=Decimal("0.1"),
@@ -65,22 +65,23 @@ def test_recast_service_preserves_client_id():
     )
 
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
     result = service.execute(purchases)
 
     assert all(item.client_id == client.id for item in result)
+    assert all(item.store_id == store.id for item in result)
 
 
 def test_recast_service_returns_decimal_values():
     calculator = NumpyDaskDistributionCalculator()
-
     service = RecastService(
         calculator=calculator,
         scale_factor=Decimal("0.1"),
@@ -88,12 +89,13 @@ def test_recast_service_returns_decimal_values():
     )
 
     client = Client.create()
+    store = Store.create()
 
     purchases = [
-        Purchase.create(client.id, Decimal(10)),
-        Purchase.create(client.id, Decimal(20)),
-        Purchase.create(client.id, Decimal(30)),
-        Purchase.create(client.id, Decimal(40)),
+        Purchase.create(client.id, store.id, Decimal(10)),
+        Purchase.create(client.id, store.id, Decimal(20)),
+        Purchase.create(client.id, store.id, Decimal(30)),
+        Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
     result = service.execute(purchases)

@@ -27,7 +27,7 @@ service = RecastService(
 @app.post("/recast", response_model=RecastResponse)
 def recast_values(data: RecastRequest):
 
-    purchases = [to_domain(item) for item in data.items]
+    purchases = [to_domain(item, data.store_id) for item in data.items]
 
     result = service.execute(purchases)
 
