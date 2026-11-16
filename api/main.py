@@ -1,7 +1,13 @@
 from decimal import Decimal
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Response
 
+from api.dependencies import (
+    get_add_purchases_and_run_accrual_cycle_use_case,
+)
+from application.add_purchases_and_run_accrual_cycle_use_case import (
+    AddPurchasesAndRunAccrualCycleUseCase,
+)
 from application.dto.purchase_dto import (
     RecastRequest,
     RecastResponse,
@@ -32,3 +38,20 @@ def recast_values(data: RecastRequest):
     result = service.execute(purchases)
 
     return RecastResponse(items=[to_response(item) for item in result])
+
+
+@app.post("/purchases", status_code=204)
+def add_purchases(
+    data: RecastRequest,
+    use_case: AddPurchasesAndRunAccrualCycleUseCase = Depends(  # noqa: B008
+        get_add_purchases_and_run_accrual_cycle_use_case
+    ),
+):
+    purchases = [to_domain(item, data.store_id) for item in data.items]
+
+    use_case.execute(
+        store_id=data.store_id,
+        purchases=purchases,
+    )
+
+    return Response(status_code=204)

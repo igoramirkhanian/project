@@ -2,17 +2,28 @@
 __pycache__/
 *.py[cod]
 
-# pytest cache
-.pytest_cache/
-
-# Virtual environment
+# Virtual environments
 venv/
 .venv/
 
-# Pydroid/Termux temporary files
+# pytest
+.pytest_cache/
+
+# Hypothesis
+.hypothesis/
+
+# Mutation testing
+mutants/
+
+# Coverage
+.coverage
+htmlcov/
+
+# Logs
 *.log
+
+# SQLite databases
+*.db
 
 # OS files
 .DS_Store
-
-.coverage

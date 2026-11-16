@@ -1,3 +1,3 @@
-from api.main import recast_values
+from api.main import add_purchases, recast_values
 
-__all__ = ["recast_values"]
+__all__ = ["add_purchases", "recast_values"]

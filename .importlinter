@@ -1,0 +1,33 @@
+[importlinter]
+root_packages =
+    domain
+    application
+    infrastructure
+    api
+
+[importlinter:contract:domain]
+name = Domain is independent
+type = forbidden
+source_modules =
+    domain
+forbidden_modules =
+    application
+    infrastructure
+    api
+
+[importlinter:contract:application]
+name = Application does not depend on outer layers
+type = forbidden
+source_modules =
+    application
+forbidden_modules =
+    infrastructure
+    api
+
+[importlinter:contract:infrastructure]
+name = Infrastructure does not depend on API
+type = forbidden
+source_modules =
+    infrastructure
+forbidden_modules =
+    api
