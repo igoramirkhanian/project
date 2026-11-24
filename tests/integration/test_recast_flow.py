@@ -4,14 +4,18 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from api.main import app
+from tests.api.helpers import create_active_store_with_api_key
 
 
-def test_recast_full_integration_flow():
+def test_recast_full_integration_flow(tmp_path, monkeypatch):
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+
+    _, api_key = create_active_store_with_api_key(database_path)
+
     client = TestClient(app)
 
     client_id = uuid4()
-    store_id = uuid4()
-
     purchase_values = [
         Decimal("10.00"),
         Decimal("20.00"),
@@ -23,8 +27,8 @@ def test_recast_full_integration_flow():
 
     response = client.post(
         "/recast",
+        headers={"X-API-Key": api_key},
         json={
-            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(purchase_id),
@@ -39,12 +43,10 @@ def test_recast_full_integration_flow():
         },
     )
 
-    # API должен успешно обработать запрос.
     assert response.status_code == 200
 
     result = response.json()["items"]
 
-    # Количество покупок не должно измениться.
     assert len(result) == len(purchase_values)
 
     for item, purchase_id, original_value in zip(
@@ -52,27 +54,27 @@ def test_recast_full_integration_flow():
         purchase_ids,
         purchase_values,
     ):
-        # Идентификаторы должны сохраниться.
         assert item["id"] == str(purchase_id)
         assert item["client_id"] == str(client_id)
 
-        # Результат должен быть числом.
         actual_value = Decimal(item["value"])
 
-        # Результат не должен быть отрицательным.
         assert actual_value >= Decimal(0)
 
-        # Максимум распределения — 25% стоимости покупки.
         max_allowed = original_value * Decimal("0.25")
 
         assert actual_value <= max_allowed
 
 
-def test_recast_with_zero_value_purchase():
+def test_recast_with_zero_value_purchase(tmp_path, monkeypatch):
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+
+    _, api_key = create_active_store_with_api_key(database_path)
+
     client = TestClient(app)
 
     client_id = uuid4()
-    store_id = uuid4()
 
     values = [
         Decimal("0.00"),
@@ -85,8 +87,8 @@ def test_recast_with_zero_value_purchase():
 
     response = client.post(
         "/recast",
+        headers={"X-API-Key": api_key},
         json={
-            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(purchase_id),
@@ -107,11 +109,9 @@ def test_recast_with_zero_value_purchase():
 
     assert len(result) == len(values)
 
-    # Покупка с нулевой стоимостью должна остаться нулевой.
     assert result[0]["id"] == str(purchase_ids[0])
     assert Decimal(result[0]["value"]) == Decimal("0.00")
 
-    # Все результаты должны соблюдать лимит 25%.
     for item, original_value in zip(result, values):
         actual_value = Decimal(item["value"])
 

@@ -1,9 +1,11 @@
 import sqlite3
+from contextlib import closing
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
 from api.main import app
+from tests.api.helpers import create_active_store_with_api_key
 
 
 def test_purchases_endpoint_saves_only_new_ids(
@@ -11,23 +13,20 @@ def test_purchases_endpoint_saves_only_new_ids(
     monkeypatch,
 ):
     database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
 
-    monkeypatch.setenv(
-        "PURCHASES_DATABASE_PATH",
-        str(database_path),
-    )
-
+    store_id, api_key = create_active_store_with_api_key(database_path)
     client = TestClient(app)
 
     purchase_id = uuid4()
     client_id = uuid4()
-    store_id = uuid4()
     new_purchase_id = uuid4()
 
     first_response = client.post(
         "/purchases",
+        headers={"X-API-Key": api_key},
         json={
-            "store_id": str(store_id),
+            "store_id": str(uuid4()),
             "items": [
                 {
                     "id": str(purchase_id),
@@ -42,8 +41,8 @@ def test_purchases_endpoint_saves_only_new_ids(
 
     second_response = client.post(
         "/purchases",
+        headers={"X-API-Key": api_key},
         json={
-            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(purchase_id),
@@ -61,7 +60,7 @@ def test_purchases_endpoint_saves_only_new_ids(
 
     assert second_response.status_code == 204
 
-    with sqlite3.connect(database_path) as connection:
+    with closing(sqlite3.connect(database_path)) as connection:
         rows = connection.execute(
             "SELECT id, client_id, store_id, value FROM purchases ORDER BY value"
         ).fetchall()
@@ -77,21 +76,17 @@ def test_recast_endpoint_does_not_save_purchases(
     monkeypatch,
 ):
     database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
 
-    monkeypatch.setenv(
-        "PURCHASES_DATABASE_PATH",
-        str(database_path),
-    )
-
+    _, api_key = create_active_store_with_api_key(database_path)
     client = TestClient(app)
 
     client_id = uuid4()
-    store_id = uuid4()
 
     response = client.post(
         "/recast",
+        headers={"X-API-Key": api_key},
         json={
-            "store_id": str(store_id),
             "items": [
                 {
                     "id": str(uuid4()),
@@ -104,7 +99,15 @@ def test_recast_endpoint_does_not_save_purchases(
     )
 
     assert response.status_code == 200
-    assert not database_path.exists()
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        table = connection.execute("""
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table' AND name = 'purchases'
+            """).fetchone()
+
+    assert table is None
 
 
 def test_purchases_endpoint_accepts_empty_list(
@@ -112,25 +115,20 @@ def test_purchases_endpoint_accepts_empty_list(
     monkeypatch,
 ):
     database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
 
-    monkeypatch.setenv(
-        "PURCHASES_DATABASE_PATH",
-        str(database_path),
-    )
-
+    _, api_key = create_active_store_with_api_key(database_path)
     client = TestClient(app)
 
     response = client.post(
         "/purchases",
-        json={
-            "store_id": str(uuid4()),
-            "items": [],
-        },
+        headers={"X-API-Key": api_key},
+        json={"items": []},
     )
 
     assert response.status_code == 204
 
-    with sqlite3.connect(database_path) as connection:
+    with closing(sqlite3.connect(database_path)) as connection:
         count = connection.execute("SELECT COUNT(*) FROM purchases").fetchone()[0]
 
     assert count == 0
@@ -141,15 +139,11 @@ def test_fourth_purchase_starts_accrual_cycle(
     monkeypatch,
 ):
     database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
 
-    monkeypatch.setenv(
-        "PURCHASES_DATABASE_PATH",
-        str(database_path),
-    )
-
+    store_id, api_key = create_active_store_with_api_key(database_path)
     client = TestClient(app)
 
-    store_id = uuid4()
     client_id = uuid4()
 
     purchases = [
@@ -164,36 +158,39 @@ def test_fourth_purchase_starts_accrual_cycle(
     for purchase in purchases[:3]:
         response = client.post(
             "/purchases",
-            json={
-                "store_id": str(store_id),
-                "items": [purchase],
-            },
+            headers={"X-API-Key": api_key},
+            json={"items": [purchase]},
         )
 
         assert response.status_code == 204
 
-    with sqlite3.connect(database_path) as connection:
-        rows = connection.execute("SELECT accrued_amount FROM purchases").fetchall()
+    with closing(sqlite3.connect(database_path)) as connection:
+        rows = connection.execute(
+            "SELECT accrued_amount FROM purchases WHERE store_id = ?",
+            (str(store_id),),
+        ).fetchall()
 
     assert len(rows) == 3
     assert all(float(row[0]) == 0 for row in rows)
 
     response = client.post(
         "/purchases",
-        json={
-            "store_id": str(store_id),
-            "items": [purchases[3]],
-        },
+        headers={"X-API-Key": api_key},
+        json={"items": [purchases[3]]},
     )
 
     assert response.status_code == 204
 
-    with sqlite3.connect(database_path) as connection:
-        rows = connection.execute("""
+    with closing(sqlite3.connect(database_path)) as connection:
+        rows = connection.execute(
+            """
             SELECT accrued_amount
             FROM purchases
+            WHERE store_id = ?
             ORDER BY value
-            """).fetchall()
+            """,
+            (str(store_id),),
+        ).fetchall()
 
     assert len(rows) == 4
     assert sum(float(row[0]) for row in rows) > 0

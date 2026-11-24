@@ -27,10 +27,8 @@ def test_purchase_request_dto():
 def test_recast_request_dto():
     purchase_id = uuid4()
     client_id = uuid4()
-    store_id = uuid4()
 
     request = RecastRequest(
-        store_id=store_id,
         items=[
             PurchaseRequest(
                 id=purchase_id,
@@ -43,7 +41,7 @@ def test_recast_request_dto():
     assert len(request.items) == 1
     assert request.items[0].id == purchase_id
     assert request.items[0].client_id == client_id
-    assert request.store_id == store_id
+    assert request.items[0].value == Decimal("50.00")
 
 
 def test_purchase_response_dto():

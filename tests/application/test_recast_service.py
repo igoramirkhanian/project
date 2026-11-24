@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from application.recast_service import RecastService
+from config import MAX_PERCENTAGE, SCALE_FACTOR
 from domain.client import Client
 from domain.purchase import Purchase
 from domain.store import Store
@@ -13,8 +14,8 @@ def test_recast_service():
     calculator = NumpyDaskDistributionCalculator()
     service = RecastService(
         calculator=calculator,
-        scale_factor=Decimal("0.1"),
-        max_percentage=Decimal("0.25"),
+        scale_factor=SCALE_FACTOR,
+        max_percentage=MAX_PERCENTAGE,
     )
 
     client = Client.create()
@@ -37,8 +38,8 @@ def test_recast_service_preserves_purchase_identity():
     calculator = NumpyDaskDistributionCalculator()
     service = RecastService(
         calculator=calculator,
-        scale_factor=Decimal("0.1"),
-        max_percentage=Decimal("0.25"),
+        scale_factor=SCALE_FACTOR,
+        max_percentage=MAX_PERCENTAGE,
     )
 
     client = Client.create()
@@ -60,8 +61,8 @@ def test_recast_service_preserves_client_id():
     calculator = NumpyDaskDistributionCalculator()
     service = RecastService(
         calculator=calculator,
-        scale_factor=Decimal("0.1"),
-        max_percentage=Decimal("0.25"),
+        scale_factor=SCALE_FACTOR,
+        max_percentage=MAX_PERCENTAGE,
     )
 
     client = Client.create()
@@ -84,8 +85,8 @@ def test_recast_service_returns_decimal_values():
     calculator = NumpyDaskDistributionCalculator()
     service = RecastService(
         calculator=calculator,
-        scale_factor=Decimal("0.1"),
-        max_percentage=Decimal("0.25"),
+        scale_factor=SCALE_FACTOR,
+        max_percentage=MAX_PERCENTAGE,
     )
 
     client = Client.create()

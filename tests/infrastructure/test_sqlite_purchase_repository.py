@@ -1,3 +1,4 @@
+from contextlib import closing, contextmanager
 from decimal import Decimal
 from uuid import uuid4
 
@@ -85,10 +86,12 @@ def test_add_new_does_not_add_purchase_when_id_already_exists(
     )
 
 
+@contextmanager
 def repository_connection(database_path):
     import sqlite3
 
-    return sqlite3.connect(database_path)
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        yield connection
 
 
 def test_add_new_handles_mixed_existing_and_new_purchases(tmp_path):
@@ -408,7 +411,6 @@ def test_get_by_store_does_not_return_other_store_purchases(
 
 
 def test_repository_migrates_old_table_with_default_values(tmp_path):
-    import sqlite3
 
     from domain.purchase_status import PurchaseStatus
 
@@ -418,7 +420,7 @@ def test_repository_migrates_old_table_with_default_values(tmp_path):
     client_id = uuid4()
     store_id = uuid4()
 
-    with sqlite3.connect(database_path) as connection:
+    with repository_connection(database_path) as connection:
         connection.execute("""
             CREATE TABLE purchases (
                 id TEXT PRIMARY KEY,
@@ -443,7 +445,7 @@ def test_repository_migrates_old_table_with_default_values(tmp_path):
 
     SQLitePurchaseRepository(database_path)
 
-    with sqlite3.connect(database_path) as connection:
+    with repository_connection(database_path) as connection:
         row = connection.execute(
             """
             SELECT accrued_amount, status
@@ -457,7 +459,6 @@ def test_repository_migrates_old_table_with_default_values(tmp_path):
 
 
 def test_get_by_ids_restores_accrued_amount_and_status(tmp_path):
-    import sqlite3
 
     from domain.purchase_status import PurchaseStatus
 
@@ -473,7 +474,7 @@ def test_get_by_ids_restores_accrued_amount_and_status(tmp_path):
 
     repository.add_new([purchase])
 
-    with sqlite3.connect(database_path) as connection:
+    with repository_connection(database_path) as connection:
         connection.execute(
             """
             UPDATE purchases
@@ -490,7 +491,6 @@ def test_get_by_ids_restores_accrued_amount_and_status(tmp_path):
 
 
 def test_get_by_store_restores_accrued_amount_and_status(tmp_path):
-    import sqlite3
 
     from domain.purchase_status import PurchaseStatus
 
@@ -506,7 +506,7 @@ def test_get_by_store_restores_accrued_amount_and_status(tmp_path):
 
     repository.add_new([purchase])
 
-    with sqlite3.connect(database_path) as connection:
+    with repository_connection(database_path) as connection:
         connection.execute(
             """
             UPDATE purchases
@@ -526,7 +526,6 @@ def test_update_accruals_saves_amount_and_status_without_changing_value(
     tmp_path,
 ):
     from dataclasses import replace
-    from decimal import Decimal
     from uuid import uuid4
 
     from domain.purchase import Purchase
@@ -579,7 +578,6 @@ def test_update_accruals_saves_amount_and_status_without_changing_value(
 
 
 def test_get_active_by_store_returns_only_active_purchases(tmp_path):
-    from decimal import Decimal
     from uuid import uuid4
 
     from domain.purchase import Purchase

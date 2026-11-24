@@ -11,7 +11,6 @@ class PurchaseRequest(BaseModel):
 
 
 class RecastRequest(BaseModel):
-    store_id: UUID
     items: list[PurchaseRequest]
 
 
@@ -23,3 +22,15 @@ class PurchaseResponse(BaseModel):
 
 class RecastResponse(BaseModel):
     items: list[PurchaseResponse]
+
+
+class StorePurchaseResponse(BaseModel):
+    id: UUID
+    client_id: UUID
+    value: Decimal
+    accrued_amount: Decimal
+    status: str
+
+
+class StorePurchasesResponse(BaseModel):
+    items: list[StorePurchaseResponse]

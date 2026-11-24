@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from application.recast_service import RecastService
+from config import MAX_PERCENTAGE
 from domain.client import Client
 from domain.purchase import Purchase
 from domain.store import Store
@@ -22,6 +23,7 @@ def test_service_passes_scale_factor_to_calculator():
     service = RecastService(
         calculator=calculator,
         scale_factor=Decimal("0.2"),
+        max_percentage=MAX_PERCENTAGE,
     )
 
     client = Client.create()

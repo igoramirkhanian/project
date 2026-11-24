@@ -1,3 +1,4 @@
+from contextlib import closing
 from decimal import Decimal
 from uuid import uuid4
 
@@ -74,7 +75,7 @@ def test_use_case_saves_only_new_purchases_in_sqlite(tmp_path):
         ]
     )
 
-    with sqlite3.connect(database_path) as connection:
+    with closing(sqlite3.connect(database_path)) as connection, connection:
         rows = connection.execute("SELECT id FROM purchases").fetchall()
 
     saved_ids = {row[0] for row in rows}

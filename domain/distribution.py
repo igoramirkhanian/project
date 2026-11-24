@@ -1,4 +1,4 @@
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from domain.purchase import Purchase
 
@@ -7,7 +7,7 @@ MONEY_PLACES = Decimal("0.01")
 
 class DistributionLimiter:
 
-    def __init__(self, max_percentage=Decimal("0.25")):
+    def __init__(self, max_percentage: Decimal):
         self.max_percentage = max_percentage
 
     def apply_limits(
@@ -47,27 +47,32 @@ class DistributionLimiter:
         total_capacity = sum(remaining_capacity)
 
         if remainder > 0 and total_capacity > 0:
+            distributable = min(remainder, total_capacity)
 
             for i, capacity in enumerate(remaining_capacity):
-
                 if capacity > 0:
-
-                    share = remainder * capacity / total_capacity
-
-                    limited_values[i] += share
+                    share = distributable * capacity / total_capacity
+                    limited_values[i] += min(share, capacity)
 
         return [
             Purchase(
                 id=purchase.id,
                 client_id=purchase.client_id,
                 store_id=purchase.store_id,
-                value=value.quantize(
-                    MONEY_PLACES,
-                    rounding=ROUND_HALF_UP,
+                value=min(
+                    value.quantize(
+                        MONEY_PLACES,
+                        rounding=ROUND_HALF_UP,
+                    ),
+                    limit.quantize(
+                        MONEY_PLACES,
+                        rounding=ROUND_DOWN,
+                    ),
                 ),
             )
-            for purchase, value in zip(
+            for purchase, value, limit in zip(
                 purchases,
                 limited_values,
+                max_allowed,
             )
         ]

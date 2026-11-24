@@ -2,6 +2,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from application.apply_accruals_use_case import ApplyAccrualsUseCase
+from config import MAX_PERCENTAGE
 from domain.purchase import Purchase
 from domain.purchase_status import PurchaseStatus
 
@@ -37,7 +38,7 @@ def test_apply_accruals_replaces_existing_amount():
     )
 
     repository = FakePurchaseRepository([purchase])
-    use_case = ApplyAccrualsUseCase(repository)
+    use_case = ApplyAccrualsUseCase(repository, MAX_PERCENTAGE)
 
     result = use_case.execute([calculated])
 
@@ -64,7 +65,7 @@ def test_apply_accruals_can_reduce_existing_amount():
     )
 
     repository = FakePurchaseRepository([purchase])
-    use_case = ApplyAccrualsUseCase(repository)
+    use_case = ApplyAccrualsUseCase(repository, MAX_PERCENTAGE)
 
     result = use_case.execute([calculated])
 
@@ -90,7 +91,7 @@ def test_apply_accruals_does_not_exceed_25_percent():
     )
 
     repository = FakePurchaseRepository([purchase])
-    use_case = ApplyAccrualsUseCase(repository)
+    use_case = ApplyAccrualsUseCase(repository, MAX_PERCENTAGE)
 
     result = use_case.execute([calculated])
 
@@ -116,7 +117,7 @@ def test_apply_accruals_marks_purchase_completed_at_limit():
     )
 
     repository = FakePurchaseRepository([purchase])
-    use_case = ApplyAccrualsUseCase(repository)
+    use_case = ApplyAccrualsUseCase(repository, MAX_PERCENTAGE)
 
     result = use_case.execute([calculated])
 
@@ -144,7 +145,7 @@ def test_apply_accruals_recalculates_completed_purchase():
     )
 
     repository = FakePurchaseRepository([purchase])
-    use_case = ApplyAccrualsUseCase(repository)
+    use_case = ApplyAccrualsUseCase(repository, MAX_PERCENTAGE)
 
     result = use_case.execute([calculated])
 
@@ -186,7 +187,7 @@ def test_apply_accruals_continues_after_missing_purchase():
     ]
 
     repository = FakePurchaseRepository([first, last])
-    use_case = ApplyAccrualsUseCase(repository)
+    use_case = ApplyAccrualsUseCase(repository, MAX_PERCENTAGE)
 
     result = use_case.execute(calculated)
 

@@ -1,41 +1,161 @@
-from decimal import Decimal
+from uuid import UUID
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, HTTPException, Response
 
 from api.dependencies import (
     get_add_purchases_and_run_accrual_cycle_use_case,
+    get_admin_api_key,
+    get_authenticated_store_id,
+    get_calculate_purchases_use_case,
+    get_change_store_status_use_case,
+    get_create_store_credential_use_case,
+    get_register_store_use_case,
+    get_revoke_store_credential_use_case,
+    get_store_purchases_use_case,
 )
 from application.add_purchases_and_run_accrual_cycle_use_case import (
     AddPurchasesAndRunAccrualCycleUseCase,
 )
+from application.calculate_purchases_use_case import (
+    CalculatePurchasesUseCase,
+)
+from application.change_store_status_use_case import ChangeStoreStatusUseCase
+from application.create_store_credential_use_case import (
+    CreateStoreCredentialUseCase,
+)
 from application.dto.purchase_dto import (
     RecastRequest,
     RecastResponse,
+    StorePurchasesResponse,
 )
 from application.dto.purchase_mapper import (
     to_domain,
     to_response,
+    to_store_purchase_response,
 )
-from application.recast_service import RecastService
-from infrastructure.numpy_dask_distribution import (
-    NumpyDaskDistributionCalculator,
+from application.dto.store_credential_dto import StoreCredentialResponse
+from application.dto.store_dto import (
+    ChangeStoreStatusRequest,
+    StoreRequest,
+    StoreResponse,
 )
+from application.dto.store_mapper import to_store_response
+from application.get_store_purchases_use_case import GetStorePurchasesUseCase
+from application.register_store_use_case import RegisterStoreUseCase
+from application.revoke_store_credential_use_case import RevokeStoreCredentialUseCase
 
 app = FastAPI()
 
-service = RecastService(
-    calculator=NumpyDaskDistributionCalculator(),
-    scale_factor=Decimal("0.1"),
-    max_percentage=Decimal("0.25"),
+
+@app.post("/stores", response_model=StoreResponse, status_code=201)
+def register_store(
+    data: StoreRequest,
+    _: None = Depends(get_admin_api_key),
+    use_case: RegisterStoreUseCase = Depends(get_register_store_use_case),  # noqa: B008
+):
+    store = use_case.execute(
+        name=data.name,
+        email=data.email,
+        phone=data.phone,
+    )
+
+    return to_store_response(store)
+
+
+@app.patch("/stores/{store_id}/status", response_model=StoreResponse)
+def change_store_status(
+    store_id: UUID,
+    data: ChangeStoreStatusRequest,
+    _: None = Depends(get_admin_api_key),
+    use_case: ChangeStoreStatusUseCase = Depends(  # noqa: B008
+        get_change_store_status_use_case
+    ),
+):
+    try:
+        store = use_case.execute(
+            store_id=store_id,
+            status=data.status,
+        )
+    except ValueError as error:
+        status_code = 404 if str(error) == "Store not found" else 400
+
+        raise HTTPException(
+            status_code=status_code,
+            detail=str(error),
+        ) from error
+
+    return to_store_response(store)
+
+
+@app.post(
+    "/stores/{store_id}/credentials",
+    response_model=StoreCredentialResponse,
+    status_code=201,
 )
+def create_store_credential(
+    store_id: UUID,
+    _: None = Depends(get_admin_api_key),
+    use_case: CreateStoreCredentialUseCase = Depends(  # noqa: B008
+        get_create_store_credential_use_case
+    ),
+):
+    try:
+        result = use_case.execute(store_id)
+    except ValueError as error:
+        status_code = 404 if str(error) == "Store not found" else 400
+
+        raise HTTPException(
+            status_code=status_code,
+            detail=str(error),
+        ) from error
+
+    return StoreCredentialResponse(
+        credential_id=result.credential_id,
+        store_id=result.store_id,
+        secret_key=result.secret_key,
+        created_at=result.created_at,
+    )
+
+
+@app.delete(
+    "/stores/{store_id}/credentials/{credential_id}",
+    status_code=204,
+)
+def revoke_store_credential(
+    store_id: UUID,
+    credential_id: UUID,
+    _: None = Depends(get_admin_api_key),
+    use_case: RevokeStoreCredentialUseCase = Depends(  # noqa: B008
+        get_revoke_store_credential_use_case
+    ),
+):
+    try:
+        use_case.execute(
+            store_id=store_id,
+            credential_id=credential_id,
+        )
+    except ValueError as error:
+        status_code = 404 if str(error) == "Credential not found" else 400
+
+        raise HTTPException(
+            status_code=status_code,
+            detail=str(error),
+        ) from error
+
+    return Response(status_code=204)
 
 
 @app.post("/recast", response_model=RecastResponse)
-def recast_values(data: RecastRequest):
+def recast_values(
+    data: RecastRequest,
+    store_id=Depends(get_authenticated_store_id),  # noqa: B008
+    use_case: CalculatePurchasesUseCase = Depends(  # noqa: B008
+        get_calculate_purchases_use_case
+    ),
+):
+    purchases = [to_domain(item, store_id) for item in data.items]
 
-    purchases = [to_domain(item, data.store_id) for item in data.items]
-
-    result = service.execute(purchases)
+    result = use_case.execute(purchases)
 
     return RecastResponse(items=[to_response(item) for item in result])
 
@@ -43,15 +163,30 @@ def recast_values(data: RecastRequest):
 @app.post("/purchases", status_code=204)
 def add_purchases(
     data: RecastRequest,
+    store_id=Depends(get_authenticated_store_id),  # noqa: B008
     use_case: AddPurchasesAndRunAccrualCycleUseCase = Depends(  # noqa: B008
         get_add_purchases_and_run_accrual_cycle_use_case
     ),
 ):
-    purchases = [to_domain(item, data.store_id) for item in data.items]
+    purchases = [to_domain(item, store_id) for item in data.items]
 
     use_case.execute(
-        store_id=data.store_id,
+        store_id=store_id,
         purchases=purchases,
     )
 
     return Response(status_code=204)
+
+
+@app.get("/purchases", response_model=StorePurchasesResponse)
+def get_store_purchases(
+    store_id=Depends(get_authenticated_store_id),  # noqa: B008
+    use_case: GetStorePurchasesUseCase = Depends(  # noqa: B008
+        get_store_purchases_use_case
+    ),
+):
+    purchases = use_case.execute(store_id)
+
+    return StorePurchasesResponse(
+        items=[to_store_purchase_response(purchase) for purchase in purchases]
+    )

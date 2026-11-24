@@ -3,6 +3,7 @@ from uuid import UUID
 from application.dto.purchase_dto import (
     PurchaseRequest,
     PurchaseResponse,
+    StorePurchaseResponse,
 )
 from domain.purchase import Purchase
 
@@ -24,4 +25,16 @@ def to_response(purchase: Purchase) -> PurchaseResponse:
         id=purchase.id,
         client_id=purchase.client_id,
         value=purchase.value,
+    )
+
+
+def to_store_purchase_response(
+    purchase: Purchase,
+) -> StorePurchaseResponse:
+    return StorePurchaseResponse(
+        id=purchase.id,
+        client_id=purchase.client_id,
+        value=purchase.value,
+        accrued_amount=purchase.accrued_amount,
+        status=purchase.status.value,
     )

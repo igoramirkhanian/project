@@ -1,0 +1,6 @@
+{
+    "exclude": [
+        "**/mutants",
+        "**/__pycache__"
+    ]
+}

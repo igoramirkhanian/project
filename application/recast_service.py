@@ -10,8 +10,8 @@ class RecastService:
     def __init__(
         self,
         calculator: DistributionCalculator,
-        scale_factor: Decimal = Decimal("0.1"),
-        max_percentage: Decimal = Decimal("0.25"),
+        scale_factor: Decimal,
+        max_percentage: Decimal,
     ):
         self.calculator = calculator
         self.scale_factor = scale_factor

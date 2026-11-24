@@ -8,8 +8,13 @@ from domain.purchase_status import PurchaseStatus
 
 class ApplyAccrualsUseCase:
 
-    def __init__(self, repository: AccrualsRepository):
+    def __init__(
+        self,
+        repository: AccrualsRepository,
+        max_percentage: Decimal,
+    ):
         self.repository = repository
+        self.max_percentage = max_percentage
 
     def execute(
         self,
@@ -31,7 +36,7 @@ class ApplyAccrualsUseCase:
             if original is None:
                 continue
 
-            max_allowed = original.value * Decimal("0.25")
+            max_allowed = original.value * self.max_percentage
 
             new_accrued_amount = min(
                 calculated.value,

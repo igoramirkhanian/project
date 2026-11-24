@@ -6,12 +6,10 @@ from domain.purchase import Purchase
 
 
 class Recast(Protocol):
-
     def execute(self, purchases: list[Purchase]) -> list[Purchase]: ...
 
 
 class ApplyAccruals(Protocol):
-
     def execute(
         self,
         calculated_purchases: list[Purchase],
@@ -19,7 +17,6 @@ class ApplyAccruals(Protocol):
 
 
 class RunAccrualCycleUseCase:
-
     def __init__(
         self,
         repository: StorePurchasesRepository,
@@ -31,12 +28,11 @@ class RunAccrualCycleUseCase:
         self.apply_accruals = apply_accruals
 
     def execute(self, store_id: UUID) -> list[Purchase]:
+        purchases = self.repository.get_by_store(store_id)
 
-        all_purchases = self.repository.get_by_store(store_id)
-
-        if len(all_purchases) <= 3:
+        if len(purchases) <= 3:
             return []
 
-        calculated_purchases = self.recast_service.execute(all_purchases)
+        calculated_purchases = self.recast_service.execute(purchases)
 
         return self.apply_accruals.execute(calculated_purchases)

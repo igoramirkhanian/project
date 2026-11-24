@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from config import MAX_PERCENTAGE
 from domain.client import Client
 from domain.distribution import DistributionLimiter
 from domain.purchase import Purchase
@@ -7,7 +8,7 @@ from domain.store import Store
 
 
 def test_limit_distribution():
-    limiter = DistributionLimiter(max_percentage=Decimal("0.25"))
+    limiter = DistributionLimiter(max_percentage=MAX_PERCENTAGE)
 
     client = Client.create()
     store = Store.create()
@@ -44,7 +45,7 @@ def test_limit_distribution():
 
 
 def test_redistribute_excess_proportionally():
-    limiter = DistributionLimiter()
+    limiter = DistributionLimiter(max_percentage=MAX_PERCENTAGE)
 
     client = Client.create()
     store = Store.create()
@@ -75,7 +76,7 @@ def test_redistribute_excess_proportionally():
 
 
 def test_round_half_up():
-    limiter = DistributionLimiter()
+    limiter = DistributionLimiter(max_percentage=MAX_PERCENTAGE)
 
     client = Client.create()
     store = Store.create()
@@ -95,7 +96,7 @@ def test_round_half_up():
 
 
 def test_redistribute_small_excess():
-    limiter = DistributionLimiter()
+    limiter = DistributionLimiter(max_percentage=MAX_PERCENTAGE)
 
     client = Client.create()
     store = Store.create()
@@ -121,7 +122,7 @@ def test_redistribute_small_excess():
 
 
 def test_redistribute_when_total_capacity_is_less_than_one():
-    limiter = DistributionLimiter()
+    limiter = DistributionLimiter(max_percentage=MAX_PERCENTAGE)
 
     client = Client.create()
     store = Store.create()
@@ -149,22 +150,19 @@ def test_redistribute_when_total_capacity_is_less_than_one():
 
 
 def test_does_not_redistribute_when_capacity_is_zero():
-    limiter = DistributionLimiter()
+    limiter = DistributionLimiter(max_percentage=MAX_PERCENTAGE)
     client = Client.create()
     store = Store.create()
 
-    purchases = [
-        Purchase.create(client.id, store.id, Decimal("100"))
-        for _ in range(4)
-    ]
+    purchases = [Purchase.create(client.id, store.id, Decimal(100)) for _ in range(4)]
 
     result = limiter.apply_limits(
         purchases,
         [
-            Decimal("50"),
-            Decimal("50"),
-            Decimal("50"),
-            Decimal("50"),
+            Decimal(50),
+            Decimal(50),
+            Decimal(50),
+            Decimal(50),
         ],
     )
 
@@ -174,3 +172,36 @@ def test_does_not_redistribute_when_capacity_is_zero():
         Decimal("25.00"),
         Decimal("25.00"),
     ]
+
+
+def test_does_not_exceed_limit_when_excess_is_greater_than_capacity():
+    limiter = DistributionLimiter(max_percentage=MAX_PERCENTAGE)
+
+    client = Client.create()
+    store = Store.create()
+
+    purchases = [
+        Purchase.create(client.id, store.id, Decimal("100.00")) for _ in range(4)
+    ]
+
+    result = limiter.apply_limits(
+        purchases,
+        [
+            Decimal("100.00"),
+            Decimal("24.00"),
+            Decimal("0.00"),
+            Decimal("0.00"),
+        ],
+    )
+
+    assert [purchase.value for purchase in result] == [
+        Decimal("25.00"),
+        Decimal("25.00"),
+        Decimal("25.00"),
+        Decimal("25.00"),
+    ]
+
+    assert all(
+        purchase.value <= purchase.value * Decimal(0) + Decimal("25.00")
+        for purchase in result
+    )

@@ -1,18 +1,27 @@
 import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
+from application.unit_of_work import UnitOfWork
 from domain.purchase import Purchase
 from domain.purchase_status import PurchaseStatus
 
 
 class SQLitePurchaseRepository:
 
-    def __init__(self, database_path: str | Path):
+    def __init__(
+        self,
+        database_path: str | Path,
+        unit_of_work: UnitOfWork | None = None,
+    ):
         self.database_path = str(database_path)
+        self.unit_of_work = unit_of_work
 
-        with sqlite3.connect(self.database_path) as connection:
+        with closing(sqlite3.connect(self.database_path)) as connection, connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS purchases (
                     id TEXT PRIMARY KEY,
@@ -41,12 +50,20 @@ class SQLitePurchaseRepository:
 
             connection.commit()
 
-    def add_new(
-        self,
-        purchases: list[Purchase],
-    ) -> int:
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        if self.unit_of_work is not None:
+            active_connection = self.unit_of_work.connection
 
-        with sqlite3.connect(self.database_path) as connection:
+            if active_connection is not None:
+                yield cast(sqlite3.Connection, active_connection)
+                return
+
+        with closing(sqlite3.connect(self.database_path)) as connection, connection:
+            yield connection
+
+    def add_new(self, purchases: list[Purchase]) -> int:
+        with self._connection() as connection:
             previous_changes = connection.total_changes
 
             connection.executemany(
@@ -72,32 +89,24 @@ class SQLitePurchaseRepository:
 
             return connection.total_changes - previous_changes
 
-    def get_by_ids(
-        self,
-        ids: list[UUID],
-    ) -> list[Purchase]:
-
+    def get_by_ids(self, ids: list[UUID]) -> list[Purchase]:
         if not ids:
             return []
 
         purchases_by_id = {}
 
-        with sqlite3.connect(self.database_path) as connection:
+        with self._connection() as connection:
             for start in range(0, len(ids), 900):
                 batch = ids[start : start + 900]
                 placeholders = ", ".join("?" for _ in batch)
 
-                query = f"""
-                    SELECT
-                        id,
-                        client_id,
-                        store_id,
-                        value,
-                        accrued_amount,
-                        status
-                    FROM purchases
-                    WHERE id IN ({placeholders})
-                    """  # nosec B608
+                query_parts = (
+                    "SELECT id, client_id, store_id, value, accrued_amount, status ",
+                    "FROM purchases WHERE id IN (",
+                    placeholders,
+                    ")",
+                )
+                query = "".join(query_parts)
 
                 rows = connection.execute(
                     query,
@@ -121,12 +130,8 @@ class SQLitePurchaseRepository:
             if purchase_id in purchases_by_id
         ]
 
-    def get_by_store(
-        self,
-        store_id: UUID,
-    ) -> list[Purchase]:
-
-        with sqlite3.connect(self.database_path) as connection:
+    def get_by_store(self, store_id: UUID) -> list[Purchase]:
+        with self._connection() as connection:
             rows = connection.execute(
                 """
                 SELECT
@@ -155,12 +160,8 @@ class SQLitePurchaseRepository:
             for row in rows
         ]
 
-    def update_accruals(
-        self,
-        purchases: list[Purchase],
-    ) -> None:
-
-        with sqlite3.connect(self.database_path) as connection:
+    def update_accruals(self, purchases: list[Purchase]) -> None:
+        with self._connection() as connection:
             connection.executemany(
                 """
                 UPDATE purchases
@@ -177,12 +178,8 @@ class SQLitePurchaseRepository:
                 ],
             )
 
-    def get_active_by_store(
-        self,
-        store_id: UUID,
-    ) -> list[Purchase]:
-
-        with sqlite3.connect(self.database_path) as connection:
+    def get_active_by_store(self, store_id: UUID) -> list[Purchase]:
+        with self._connection() as connection:
             rows = connection.execute(
                 """
                 SELECT

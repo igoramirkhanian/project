@@ -10,7 +10,7 @@ class NumpyDaskDistributionCalculator:
     def calculate(
         self,
         purchases: list[Purchase],
-        scale_factor: Decimal = Decimal("0.1"),
+        scale_factor: Decimal,
     ) -> list[Purchase]:
 
         if len(purchases) <= 3:

@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import pytest
 
+from config import SCALE_FACTOR
 from domain.client import Client
 from domain.purchase import Purchase
 from domain.store import Store
@@ -23,7 +24,7 @@ def test_numpy_dask_calculator():
         Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
-    result = calculator.calculate(purchases, Decimal("0.1"))
+    result = calculator.calculate(purchases, SCALE_FACTOR)
 
     assert len(result) == 4
     assert all(isinstance(item, Purchase) for item in result)
@@ -41,7 +42,7 @@ def test_calculator_preserves_purchase_ids():
         Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
-    result = calculator.calculate(purchases)
+    result = calculator.calculate(purchases, SCALE_FACTOR)
 
     assert result[0].id == purchases[0].id
     assert result[3].id == purchases[3].id
@@ -59,7 +60,7 @@ def test_calculator_preserves_client_ids():
         Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
-    result = calculator.calculate(purchases)
+    result = calculator.calculate(purchases, SCALE_FACTOR)
 
     assert all(purchase.client_id == client.id for purchase in result)
 
@@ -76,7 +77,7 @@ def test_calculator_preserves_store_ids():
         Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
-    result = calculator.calculate(purchases)
+    result = calculator.calculate(purchases, SCALE_FACTOR)
 
     assert all(purchase.store_id == store.id for purchase in result)
 
@@ -93,7 +94,7 @@ def test_calculator_returns_decimal_values():
         Purchase.create(client.id, store.id, Decimal(40)),
     ]
 
-    result = calculator.calculate(purchases)
+    result = calculator.calculate(purchases, SCALE_FACTOR)
 
     assert all(isinstance(purchase.value, Decimal) for purchase in result)
 
@@ -110,4 +111,4 @@ def test_calculator_rejects_small_list():
     ]
 
     with pytest.raises(ValueError):
-        calculator.calculate(purchases)
+        calculator.calculate(purchases, SCALE_FACTOR)
