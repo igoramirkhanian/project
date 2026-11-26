@@ -1,20 +1,16 @@
 from application.apply_accruals_use_case import ApplyAccrualsUseCase
-from application.calculate_purchases_use_case import (
-    CalculatePurchasesUseCase,
-)
+from application.calculate_purchases_use_case import CalculatePurchasesUseCase
 from application.purchase_repository import AccrualsRepository
 from application.recast_service import RecastService
 from application.register_store_use_case import RegisterStoreUseCase
 from application.store_repository import StoreRepository
 from config import MAX_PERCENTAGE, SCALE_FACTOR
-from infrastructure.decimal_distribution import (
-    DecimalDistributionCalculator,
-)
+from infrastructure.numpy_dask_distribution import NumpyDaskDistributionCalculator
 
 
 def create_recast_service() -> RecastService:
     return RecastService(
-        calculator=DecimalDistributionCalculator(),
+        calculator=NumpyDaskDistributionCalculator(),
         scale_factor=SCALE_FACTOR,
         max_percentage=MAX_PERCENTAGE,
     )
@@ -41,9 +37,7 @@ def create_register_store_use_case(
     return RegisterStoreUseCase(repository=repository)
 
 
-from application.change_store_status_use_case import (
-    ChangeStoreStatusUseCase,
-)
+from application.change_store_status_use_case import ChangeStoreStatusUseCase
 
 
 def create_change_store_status_use_case(
