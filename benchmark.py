@@ -19,10 +19,7 @@ class DistributionCalculator(Protocol):
 
 active_calculator = create_recast_service().calculator
 
-print(
-    "\nРабочий калькулятор Recast: "
-    f"{type(active_calculator).__name__}"
-)
+print("\nРабочий калькулятор Recast: " f"{type(active_calculator).__name__}")
 
 store_id = uuid4()
 
