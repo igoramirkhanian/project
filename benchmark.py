@@ -3,6 +3,7 @@ from time import perf_counter
 from typing import Protocol
 from uuid import uuid4
 
+from bootstrap import create_recast_service
 from domain.purchase import Purchase
 from infrastructure.decimal_distribution import DecimalDistributionCalculator
 from infrastructure.numpy_dask_distribution import NumpyDaskDistributionCalculator
@@ -15,6 +16,13 @@ class DistributionCalculator(Protocol):
         scale_factor: Decimal,
     ) -> list[Purchase]: ...
 
+
+active_calculator = create_recast_service().calculator
+
+print(
+    "\nРабочий калькулятор Recast: "
+    f"{type(active_calculator).__name__}"
+)
 
 store_id = uuid4()
 

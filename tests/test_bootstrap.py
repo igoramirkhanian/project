@@ -17,8 +17,8 @@ from bootstrap import (
 from config import MAX_PERCENTAGE, SCALE_FACTOR
 from domain.purchase import Purchase
 from domain.store import Store
-from infrastructure.decimal_distribution import (
-    DecimalDistributionCalculator,
+from infrastructure.numpy_dask_distribution import (
+    NumpyDaskDistributionCalculator,
 )
 
 
@@ -57,7 +57,7 @@ def test_create_recast_service_uses_central_configuration():
     service = create_recast_service()
 
     assert isinstance(service, RecastService)
-    assert isinstance(service.calculator, DecimalDistributionCalculator)
+    assert isinstance(service.calculator, NumpyDaskDistributionCalculator)
     assert service.scale_factor == SCALE_FACTOR
     assert service.limiter.max_percentage == MAX_PERCENTAGE
 
