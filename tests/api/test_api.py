@@ -369,3 +369,205 @@ def test_change_store_status_endpoint_rejects_invalid_transition(
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid store status transition"
+
+
+def test_store_full_lifecycle_e2e(tmp_path, monkeypatch):
+    import os
+    from decimal import Decimal
+    from pathlib import Path
+    from uuid import uuid4
+
+    persistent_path = os.getenv("E2E_DATABASE_PATH")
+    values_raw = os.getenv("E2E_PURCHASE_VALUES", "100,200,300,400")
+    purchase_values = [Decimal(value.strip()) for value in values_raw.split(",")]
+
+    assert purchase_values, "E2E_PURCHASE_VALUES must contain at least one value"
+    assert all(
+        value > 0 for value in purchase_values
+    ), "All purchase values must be greater than zero"
+
+    database_path = (
+        Path(persistent_path) if persistent_path else tmp_path / "purchases.db"
+    )
+
+    if persistent_path:
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+        database_path.unlink(missing_ok=True)
+
+    admin_key = "test-admin-secret"
+
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv("ADMIN_API_KEY", admin_key)
+
+    admin_headers = {"X-Admin-API-Key": admin_key}
+
+    register_response = client.post(
+        "/stores",
+        headers=admin_headers,
+        json={
+            "name": "E2E Store",
+            "email": "e2e@example.com",
+            "phone": "+10000000000",
+        },
+    )
+
+    assert register_response.status_code == 201
+    store_id = register_response.json()["id"]
+    assert register_response.json()["status"] == "pending"
+
+    activate_response = client.patch(
+        f"/stores/{store_id}/status",
+        headers=admin_headers,
+        json={"status": "active"},
+    )
+
+    assert activate_response.status_code == 200
+    assert activate_response.json()["status"] == "active"
+
+    credential_response = client.post(
+        f"/stores/{store_id}/credentials",
+        headers=admin_headers,
+    )
+
+    assert credential_response.status_code == 201
+    api_key = credential_response.json()["secret_key"]
+    store_headers = {"X-API-Key": api_key}
+
+    client_id = uuid4()
+
+    purchases = [
+        {
+            "id": str(uuid4()),
+            "client_id": str(client_id),
+            "value": str(value),
+        }
+        for value in purchase_values
+    ]
+
+    for purchase in purchases:
+        response = client.post(
+            "/purchases",
+            headers=store_headers,
+            json={"items": [purchase]},
+        )
+        assert response.status_code == 204
+
+    purchases_response = client.get(
+        "/purchases",
+        headers=store_headers,
+    )
+
+    assert purchases_response.status_code == 200
+    items = purchases_response.json()["items"]
+
+    assert len(items) == len(purchases)
+    assert {item["id"] for item in items} == {purchase["id"] for purchase in purchases}
+    assert all(item["client_id"] == str(client_id) for item in items)
+
+    total_accrued = sum(
+        (Decimal(item["accrued_amount"]) for item in items),
+        Decimal(0),
+    )
+
+    assert total_accrued > 0
+
+
+def test_create_store_credential_returns_404_for_missing_store(
+    tmp_path,
+    monkeypatch,
+):
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv("ADMIN_API_KEY", "test-admin-secret")
+
+    response = client.post(
+        f"/stores/{uuid4()}/credentials",
+        headers={"X-Admin-API-Key": "test-admin-secret"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Store not found"
+
+
+def test_create_store_credential_returns_400_for_inactive_store(
+    tmp_path,
+    monkeypatch,
+):
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv("ADMIN_API_KEY", "test-admin-secret")
+
+    register_response = client.post(
+        "/stores",
+        headers={"X-Admin-API-Key": "test-admin-secret"},
+        json={
+            "name": "Inactive Store",
+            "email": "inactive@example.com",
+            "phone": "+10000000002",
+        },
+    )
+
+    assert register_response.status_code == 201
+    store_id = register_response.json()["id"]
+
+    response = client.post(
+        f"/stores/{store_id}/credentials",
+        headers={"X-Admin-API-Key": "test-admin-secret"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Store is not active"
+
+
+def test_revoke_store_credential_endpoint(
+    tmp_path,
+    monkeypatch,
+):
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv("ADMIN_API_KEY", "test-admin-secret")
+
+    store_id, _ = create_active_store_with_api_key(database_path)
+
+    create_response = client.post(
+        f"/stores/{store_id}/credentials",
+        headers={"X-Admin-API-Key": "test-admin-secret"},
+    )
+
+    assert create_response.status_code == 201
+    credential_id = create_response.json()["credential_id"]
+
+    revoke_response = client.delete(
+        f"/stores/{store_id}/credentials/{credential_id}",
+        headers={"X-Admin-API-Key": "test-admin-secret"},
+    )
+
+    assert revoke_response.status_code == 204
+    assert revoke_response.content == b""
+
+    repeated_response = client.delete(
+        f"/stores/{store_id}/credentials/{credential_id}",
+        headers={"X-Admin-API-Key": "test-admin-secret"},
+    )
+
+    assert repeated_response.status_code == 400
+    assert repeated_response.json()["detail"] == "Credential already revoked"
+
+
+def test_revoke_store_credential_returns_404_for_missing_credential(
+    tmp_path,
+    monkeypatch,
+):
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv("ADMIN_API_KEY", "test-admin-secret")
+
+    store_id, _ = create_active_store_with_api_key(database_path)
+
+    response = client.delete(
+        f"/stores/{store_id}/credentials/{uuid4()}",
+        headers={"X-Admin-API-Key": "test-admin-secret"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Credential not found"

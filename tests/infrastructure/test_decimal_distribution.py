@@ -95,12 +95,26 @@ def test_zero_scale_factor_returns_zero_values():
     ]
 
 
-def test_rejects_three_or_fewer_purchases():
-    purchases = make_purchases(["100", "200", "300"])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [],
+        ["100"],
+        ["100", "200"],
+        ["100", "200", "300"],
+    ],
+)
+def test_supports_zero_to_three_purchases(values):
+    purchases = make_purchases(values)
     calculator = DecimalDistributionCalculator()
 
-    with pytest.raises(ValueError):
-        calculator.calculate(purchases, Decimal("0.1"))
+    result = calculator.calculate(purchases, Decimal("0.1"))
+    expected = original_reflow(purchases, Decimal("0.1"))
+
+    tolerance = Decimal("1e-24")
+
+    for actual, original in zip(result, expected):
+        assert abs(actual.value - original) < tolerance
 
 
 def test_matches_original_reflow_with_different_purchase_values():

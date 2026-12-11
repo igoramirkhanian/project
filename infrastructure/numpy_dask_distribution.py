@@ -6,16 +6,11 @@ from domain.purchase import Purchase
 
 
 class NumpyDaskDistributionCalculator:
-
     def calculate(
         self,
         purchases: list[Purchase],
         scale_factor: Decimal,
     ) -> list[Purchase]:
-
-        if len(purchases) <= 3:
-            raise ValueError("Input list must have more than 3 items")
-
         values = np.fromiter(
             (float(purchase.value) for purchase in purchases),
             dtype=np.float64,

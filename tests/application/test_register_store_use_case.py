@@ -59,3 +59,13 @@ def test_register_store_without_optional_contacts():
     assert store.email is None
     assert store.phone is None
     assert repository.stores == [store]
+
+
+def test_register_store_uses_empty_name_by_default():
+    repository = FakeStoreRepository()
+    use_case = RegisterStoreUseCase(repository)
+
+    store = use_case.execute()
+
+    assert store.name == ""
+    assert repository.stores == [store]

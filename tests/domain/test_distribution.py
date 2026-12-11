@@ -205,3 +205,22 @@ def test_does_not_exceed_limit_when_excess_is_greater_than_capacity():
         purchase.value <= purchase.value * Decimal(0) + Decimal("25.00")
         for purchase in result
     )
+
+
+def test_rounds_fractional_limit_down_to_preserve_maximum():
+    limiter = DistributionLimiter(max_percentage=MAX_PERCENTAGE)
+    client = Client.create()
+    store = Store.create()
+
+    purchase = Purchase.create(
+        client.id,
+        store.id,
+        Decimal("1.02"),
+    )
+
+    result = limiter.apply_limits(
+        [purchase],
+        [Decimal("1.00")],
+    )
+
+    assert result[0].value == Decimal("0.25")

@@ -151,3 +151,10 @@ pytest-benchmark - производительность
 locust - нагрузочная проверка
 coverage report -m - Покрытие тестами
 
+
+
+Команда E2E тестирования.
+
+E2E_DATABASE_PATH="/storage/emulated/0/project/test_e2e.db" \
+E2E_PURCHASE_VALUES="125,340,215,480" \
+pytest -v -s tests/api/test_api.py::test_store_full_lifecycle_e2e

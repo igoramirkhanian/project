@@ -1,7 +1,7 @@
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 from typing import cast
 from uuid import UUID
@@ -207,3 +207,49 @@ class SQLitePurchaseRepository:
             )
             for row in rows
         ]
+
+    def get_balances_by_store(self, store_id: UUID) -> dict[UUID, Decimal]:
+        balances: dict[UUID, Decimal] = {}
+
+        with self._connection() as connection:
+            cursor = connection.execute(
+                """
+                SELECT client_id, accrued_amount
+                FROM purchases
+                WHERE store_id = ?
+                ORDER BY rowid
+                """,
+                (str(store_id),),
+            )
+
+            for client_id, accrued_amount in cursor:
+                client_uuid = UUID(client_id)
+                amount = Decimal(accrued_amount)
+                current_balance = balances.get(client_uuid, Decimal(0))
+
+                amount_exponent = amount.as_tuple().exponent
+                balance_exponent = current_balance.as_tuple().exponent
+
+                if (
+                    not amount.is_finite()
+                    or not current_balance.is_finite()
+                    or not isinstance(amount_exponent, int)
+                    or not isinstance(balance_exponent, int)
+                ):
+                    raise ValueError("Accrued amounts must be finite Decimals")
+
+                highest_position = max(
+                    amount.adjusted(),
+                    current_balance.adjusted(),
+                )
+                lowest_position = min(
+                    amount_exponent,
+                    balance_exponent,
+                )
+                required_precision = highest_position - lowest_position + 2
+
+                with localcontext() as context:
+                    context.prec = max(context.prec, required_precision)
+                    balances[client_uuid] = current_balance + amount
+
+        return balances

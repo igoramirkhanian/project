@@ -11,10 +11,13 @@ class FakeRepository:
         self.purchases = purchases
         self.requested_store_id = None
 
-    def get_by_store(self, store_id):
+    def get_active_by_store(self, store_id):
         self.requested_store_id = store_id
         return [
-            purchase for purchase in self.purchases if purchase.store_id == store_id
+            purchase
+            for purchase in self.purchases
+            if purchase.store_id == store_id
+            and purchase.status == PurchaseStatus.ACTIVE
         ]
 
 
@@ -60,7 +63,7 @@ def create_use_case(purchases):
     return use_case, repository, recast_service, apply_accruals
 
 
-def test_run_accrual_cycle_includes_active_and_completed_purchases():
+def test_run_accrual_cycle_includes_only_active_purchases():
     store_id = uuid4()
     active = [create_purchase(store_id) for _ in range(4)]
     completed = [create_purchase(store_id, PurchaseStatus.COMPLETED) for _ in range(3)]
@@ -71,20 +74,28 @@ def test_run_accrual_cycle_includes_active_and_completed_purchases():
     result = use_case.execute(store_id)
 
     assert repository.requested_store_id == store_id
+    assert result == active
+    assert recast.received == active
+    assert apply.received == active
+
+
+def test_run_accrual_cycle_runs_with_one_active_purchase():
+    store_id = uuid4()
+    purchases = [create_purchase(store_id)]
+
+    use_case, _, recast, apply = create_use_case(purchases)
+
+    result = use_case.execute(store_id)
+
     assert result == purchases
     assert recast.received == purchases
     assert apply.received == purchases
 
 
-def test_run_accrual_cycle_skips_when_total_purchases_are_three_or_fewer():
+def test_run_accrual_cycle_skips_empty_store():
     store_id = uuid4()
-    purchases = [
-        create_purchase(store_id),
-        create_purchase(store_id),
-        create_purchase(store_id, PurchaseStatus.COMPLETED),
-    ]
 
-    use_case, _, recast, apply = create_use_case(purchases)
+    use_case, _, recast, apply = create_use_case([])
 
     result = use_case.execute(store_id)
 
@@ -93,10 +104,11 @@ def test_run_accrual_cycle_skips_when_total_purchases_are_three_or_fewer():
     assert apply.received is None
 
 
-def test_run_accrual_cycle_skips_empty_store():
+def test_run_accrual_cycle_skips_store_with_only_completed_purchases():
     store_id = uuid4()
+    purchases = [create_purchase(store_id, PurchaseStatus.COMPLETED) for _ in range(3)]
 
-    use_case, _, recast, apply = create_use_case([])
+    use_case, _, recast, apply = create_use_case(purchases)
 
     result = use_case.execute(store_id)
 

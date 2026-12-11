@@ -1,11 +1,10 @@
+import hashlib
 from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
-from application.authenticate_store_use_case import (
-    AuthenticateStoreUseCase,
-)
+from application.authenticate_store_use_case import AuthenticateStoreUseCase
 from domain.store import Store
 from domain.store_credential import StoreCredential
 from domain.store_status import StoreStatus
@@ -68,7 +67,6 @@ def create_use_case(store, credential):
 def test_authenticate_active_store():
     store = replace(Store.create(), status=StoreStatus.ACTIVE)
     secret_key = "test-secret-key"
-    import hashlib
 
     key_hash = hashlib.sha256(secret_key.encode()).hexdigest()
     credential = StoreCredential.create(store.id, key_hash)
@@ -81,14 +79,15 @@ def test_authenticate_active_store():
 def test_authenticate_rejects_unknown_key():
     use_case = create_use_case(None, None)
 
-    with pytest.raises(ValueError, match="Invalid API key"):
+    with pytest.raises(ValueError) as exc_info:
         use_case.execute("unknown-secret-key")
+
+    assert str(exc_info.value) == "Invalid API key"
 
 
 def test_authenticate_rejects_revoked_key():
     store = replace(Store.create(), status=StoreStatus.ACTIVE)
     secret_key = "test-secret-key"
-    import hashlib
 
     key_hash = hashlib.sha256(secret_key.encode()).hexdigest()
     credential = StoreCredential(
@@ -100,8 +99,10 @@ def test_authenticate_rejects_revoked_key():
 
     use_case = create_use_case(store, credential)
 
-    with pytest.raises(ValueError, match="Invalid API key"):
+    with pytest.raises(ValueError) as exc_info:
         use_case.execute(secret_key)
+
+    assert str(exc_info.value) == "Invalid API key"
 
 
 @pytest.mark.parametrize(
@@ -111,12 +112,13 @@ def test_authenticate_rejects_revoked_key():
 def test_authenticate_rejects_inactive_store(status):
     store = replace(Store.create(), status=status)
     secret_key = "test-secret-key"
-    import hashlib
 
     key_hash = hashlib.sha256(secret_key.encode()).hexdigest()
     credential = StoreCredential.create(store.id, key_hash)
 
     use_case = create_use_case(store, credential)
 
-    with pytest.raises(ValueError, match="Store is not active"):
+    with pytest.raises(ValueError) as exc_info:
         use_case.execute(secret_key)
+
+    assert str(exc_info.value) == "Store is not active"

@@ -9,9 +9,6 @@ class DecimalDistributionCalculator:
         purchases: list[Purchase],
         scale_factor: Decimal,
     ) -> list[Purchase]:
-        if len(purchases) <= 3:
-            raise ValueError("Input list must have more than 3 items")
-
         if scale_factor == 0:
             return [
                 Purchase(

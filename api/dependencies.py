@@ -21,6 +21,12 @@ from application.calculate_purchases_use_case import CalculatePurchasesUseCase
 from application.change_store_status_use_case import ChangeStoreStatusUseCase
 from application.create_store_credential_use_case import CreateStoreCredentialUseCase
 from application.get_store_purchases_use_case import GetStorePurchasesUseCase
+from application.initialize_bonus_ledger_use_case import (
+    InitializeBonusLedgerUseCase,
+)
+from application.record_bonus_calculation_use_case import (
+    RecordBonusCalculationUseCase,
+)
 from application.register_store_use_case import RegisterStoreUseCase
 from application.revoke_store_credential_use_case import RevokeStoreCredentialUseCase
 from application.run_accrual_cycle_use_case import RunAccrualCycleUseCase
@@ -30,6 +36,15 @@ from bootstrap import (
     create_change_store_status_use_case,
     create_recast_service,
     create_register_store_use_case,
+)
+from infrastructure.sqlite_bonus_calculation_repository import (
+    SQLiteBonusCalculationRepository,
+)
+from infrastructure.sqlite_bonus_ledger_repository import (
+    SQLiteBonusLedgerRepository,
+)
+from infrastructure.sqlite_client_bonus_balance_repository import (
+    SQLiteClientBonusBalanceRepository,
 )
 from infrastructure.sqlite_purchase_repository import SQLitePurchaseRepository
 from infrastructure.sqlite_unit_of_work import SQLiteUnitOfWork
@@ -59,14 +74,6 @@ def get_calculate_purchases_use_case() -> CalculatePurchasesUseCase:
     return create_calculate_purchases_use_case()
 
 
-def get_add_purchases_use_case(
-    request: Request,
-) -> AddPurchasesUseCase:
-    provider = get_request_repository_provider(request)
-
-    return AddPurchasesUseCase(provider.purchase_repository)
-
-
 def get_add_purchases_and_run_accrual_cycle_use_case():
     database_path = get_purchase_database_path()
 
@@ -78,6 +85,30 @@ def get_add_purchases_and_run_accrual_cycle_use_case():
     )
 
     add_purchases = AddPurchasesUseCase(repository)
+
+    ledger_repository = SQLiteBonusLedgerRepository(
+        database_path,
+        unit_of_work=unit_of_work,
+    )
+    projection_repository = SQLiteClientBonusBalanceRepository(
+        database_path,
+        unit_of_work=unit_of_work,
+    )
+    initialize_bonus_ledger = InitializeBonusLedgerUseCase(
+        ledger_repository=ledger_repository,
+        purchase_balances_repository=repository,
+        client_bonus_balance_repository=projection_repository,
+    )
+
+    calculation_repository = SQLiteBonusCalculationRepository(
+        database_path,
+        unit_of_work=unit_of_work,
+    )
+
+    record_bonus_calculation = RecordBonusCalculationUseCase(
+        ledger_repository=ledger_repository,
+        client_bonus_balance_repository=projection_repository,
+    )
 
     recast_service = create_recast_service()
 
@@ -93,6 +124,10 @@ def get_add_purchases_and_run_accrual_cycle_use_case():
         add_purchases=add_purchases,
         run_accrual_cycle=run_accrual_cycle,
         unit_of_work=unit_of_work,
+        initialize_bonus_ledger=initialize_bonus_ledger,
+        purchase_balances_repository=repository,
+        record_bonus_calculation=record_bonus_calculation,
+        bonus_calculation_repository=calculation_repository,
     )
 
 

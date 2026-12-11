@@ -125,3 +125,26 @@ def test_create_credential_rejects_unknown_store():
         use_case.execute(UUID("00000000-0000-0000-0000-000000000001"))
 
     assert credential_repository.credentials == []
+
+
+def test_create_credential_generates_32_byte_urlsafe_secret(monkeypatch):
+    store = replace(Store.create(), status=StoreStatus.ACTIVE)
+    generated_lengths = []
+
+    def fake_token_urlsafe(length):
+        generated_lengths.append(length)
+        return "test-secret-key"
+
+    monkeypatch.setattr(
+        "application.create_store_credential_use_case.secrets.token_urlsafe",
+        fake_token_urlsafe,
+    )
+
+    use_case = CreateStoreCredentialUseCase(
+        FakeStoreRepository(store),
+        FakeCredentialRepository(),
+    )
+
+    use_case.execute(store.id)
+
+    assert generated_lengths == [32]

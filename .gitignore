@@ -1,34 +1,66 @@
-# Python cache
-__pycache__/
-*.py[cod]
 
-# Virtual environments
-venv/
-.venv/
+# Ignore everything by default
+*
 
-# pytest
-.pytest_cache/
+# Allow directories
+!*/
 
-# Hypothesis
-.hypothesis/
+# Allow working source directories
+!api/
+!application/
+!domain/
+!infrastructure/
+!tests/
 
-# Mutation testing
-mutants/
+# Allow Python files inside source directories
+!api/**
+!application/**
+!domain/**
+!infrastructure/**
+!tests/**
 
-# Coverage
-.coverage
-htmlcov/
+# Root configuration files
+!config.py
+!bootstrap.py
+!requirements.txt
+!pytest.ini
+!pyrightconfig.json
+!setup.cfg
+!.flake8
+!.bandit
+!.importlinter
+!vulture_whitelist.py
 
-# Logs
-*.log
+# Documentation
+!CHECKLIST.md
+!README.md
 
-# SQLite databases
-*.db
+# Git configuration
+!.gitignore
 
-# OS files
-.DS_Store
-
-# Environment variables and secrets
+# Always exclude secrets and local data
 .env
 .env.*
-!.env.example
+.venv/
+*.db
+*.log
+__pycache__/
+*.py[cod]
+.coverage
+.benchmarks/
+mutants/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+
+# Local-only files
+benchmark.py
+clean.sh
+example.txt
+export_project.sh
+project.svg
+update_store_request.py
+0
+Документация.docx

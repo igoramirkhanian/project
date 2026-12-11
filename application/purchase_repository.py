@@ -12,6 +12,10 @@ class StorePurchasesRepository(Protocol):
     def get_by_store(self, store_id: UUID) -> list[Purchase]: ...
 
 
+class ActiveStorePurchasesRepository(Protocol):
+    def get_active_by_store(self, store_id: UUID) -> list[Purchase]: ...
+
+
 class AccrualsRepository(Protocol):
     def get_by_ids(self, ids: list[UUID]) -> list[Purchase]: ...
 

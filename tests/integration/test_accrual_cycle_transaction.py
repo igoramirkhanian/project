@@ -9,9 +9,24 @@ from application.add_purchases_and_run_accrual_cycle_use_case import (
 )
 from application.add_purchases_use_case import AddPurchasesUseCase
 from application.apply_accruals_use_case import ApplyAccrualsUseCase
+from application.initialize_bonus_ledger_use_case import (
+    InitializeBonusLedgerUseCase,
+)
+from application.record_bonus_calculation_use_case import (
+    RecordBonusCalculationUseCase,
+)
 from application.run_accrual_cycle_use_case import RunAccrualCycleUseCase
 from config import MAX_PERCENTAGE
 from domain.purchase import Purchase
+from infrastructure.sqlite_bonus_calculation_repository import (
+    SQLiteBonusCalculationRepository,
+)
+from infrastructure.sqlite_bonus_ledger_repository import (
+    SQLiteBonusLedgerRepository,
+)
+from infrastructure.sqlite_client_bonus_balance_repository import (
+    SQLiteClientBonusBalanceRepository,
+)
 from infrastructure.sqlite_purchase_repository import (
     SQLitePurchaseRepository,
 )
@@ -44,6 +59,22 @@ def test_rolls_back_new_purchase_and_accrual_updates(tmp_path):
     repository = SQLitePurchaseRepository(
         database_path,
         unit_of_work=unit_of_work,
+    )
+    ledger_repository = SQLiteBonusLedgerRepository(
+        database_path,
+        unit_of_work=unit_of_work,
+    )
+    projection_repository = SQLiteClientBonusBalanceRepository(
+        database_path,
+        unit_of_work=unit_of_work,
+    )
+    calculation_repository = SQLiteBonusCalculationRepository(
+        database_path,
+        unit_of_work=unit_of_work,
+    )
+    record_bonus_calculation = RecordBonusCalculationUseCase(
+        ledger_repository=ledger_repository,
+        client_bonus_balance_repository=projection_repository,
     )
 
     store_id = uuid4()
@@ -80,10 +111,20 @@ def test_rolls_back_new_purchase_and_accrual_updates(tmp_path):
         apply_accruals=FailingApplyAccruals(apply_accruals),
     )
 
+    initialize_bonus_ledger = InitializeBonusLedgerUseCase(
+        ledger_repository=ledger_repository,
+        purchase_balances_repository=repository,
+        client_bonus_balance_repository=projection_repository,
+    )
+
     use_case = AddPurchasesAndRunAccrualCycleUseCase(
         add_purchases=AddPurchasesUseCase(repository),
         run_accrual_cycle=run_cycle,
         unit_of_work=unit_of_work,
+        initialize_bonus_ledger=initialize_bonus_ledger,
+        purchase_balances_repository=repository,
+        record_bonus_calculation=record_bonus_calculation,
+        bonus_calculation_repository=calculation_repository,
     )
 
     with pytest.raises(
@@ -93,6 +134,7 @@ def test_rolls_back_new_purchase_and_accrual_updates(tmp_path):
         use_case.execute(
             store_id=store_id,
             purchases=[new_purchase],
+            idempotency_key="failed-calculation",
         )
 
     purchases_after_rollback = repository.get_by_store(store_id)
@@ -108,3 +150,14 @@ def test_rolls_back_new_purchase_and_accrual_updates(tmp_path):
     assert purchases_by_id[old_purchases[1].id].accrued_amount == Decimal("0.00")
 
     assert purchases_by_id[old_purchases[2].id].accrued_amount == Decimal("0.00")
+
+    assert ledger_repository.get_by_store(store_id) == []
+    assert projection_repository.get_by_store(store_id) == []
+    assert not ledger_repository.is_store_initialized(store_id)
+    assert (
+        calculation_repository.get_by_idempotency_key(
+            store_id,
+            "failed-calculation",
+        )
+        is None
+    )

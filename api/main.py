@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 
 from api.dependencies import (
     get_add_purchases_and_run_accrual_cycle_use_case,
@@ -41,6 +41,7 @@ from application.dto.store_dto import (
 )
 from application.dto.store_mapper import to_store_response
 from application.get_store_purchases_use_case import GetStorePurchasesUseCase
+from application.idempotency_conflict_error import IdempotencyConflictError
 from application.register_store_use_case import RegisterStoreUseCase
 from application.revoke_store_credential_use_case import RevokeStoreCredentialUseCase
 
@@ -163,6 +164,10 @@ def recast_values(
 @app.post("/purchases", status_code=204)
 def add_purchases(
     data: RecastRequest,
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+    ),
     store_id=Depends(get_authenticated_store_id),  # noqa: B008
     use_case: AddPurchasesAndRunAccrualCycleUseCase = Depends(  # noqa: B008
         get_add_purchases_and_run_accrual_cycle_use_case
@@ -170,10 +175,17 @@ def add_purchases(
 ):
     purchases = [to_domain(item, store_id) for item in data.items]
 
-    use_case.execute(
-        store_id=store_id,
-        purchases=purchases,
-    )
+    try:
+        use_case.execute(
+            store_id=store_id,
+            purchases=purchases,
+            idempotency_key=idempotency_key,
+        )
+    except IdempotencyConflictError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error),
+        ) from error
 
     return Response(status_code=204)
 

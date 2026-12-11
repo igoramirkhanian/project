@@ -1,7 +1,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from application.purchase_repository import StorePurchasesRepository
+from application.purchase_repository import ActiveStorePurchasesRepository
 from domain.purchase import Purchase
 
 
@@ -19,7 +19,7 @@ class ApplyAccruals(Protocol):
 class RunAccrualCycleUseCase:
     def __init__(
         self,
-        repository: StorePurchasesRepository,
+        repository: ActiveStorePurchasesRepository,
         recast_service: Recast,
         apply_accruals: ApplyAccruals,
     ):
@@ -28,9 +28,9 @@ class RunAccrualCycleUseCase:
         self.apply_accruals = apply_accruals
 
     def execute(self, store_id: UUID) -> list[Purchase]:
-        purchases = self.repository.get_by_store(store_id)
+        purchases = self.repository.get_active_by_store(store_id)
 
-        if len(purchases) <= 3:
+        if not purchases:
             return []
 
         calculated_purchases = self.recast_service.execute(purchases)

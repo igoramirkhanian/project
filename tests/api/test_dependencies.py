@@ -5,7 +5,6 @@ import pytest
 from fastapi import FastAPI, Request
 
 from api.dependencies import (
-    get_add_purchases_use_case,
     get_purchase_database_path,
 )
 
@@ -27,29 +26,6 @@ def test_database_path_uses_environment_variable(
     )
 
     assert get_purchase_database_path() == database_path
-
-
-def test_factory_creates_use_case_with_sqlite_repository(
-    tmp_path,
-    monkeypatch,
-):
-    database_path = tmp_path / "purchases.db"
-
-    monkeypatch.setenv(
-        "PURCHASES_DATABASE_PATH",
-        str(database_path),
-    )
-
-    get_add_purchases_use_case(create_request())
-
-    with closing(sqlite3.connect(database_path)) as connection, connection:
-        table = connection.execute("""
-            SELECT name
-            FROM sqlite_master
-            WHERE type = 'table' AND name = 'purchases'
-            """).fetchone()
-
-    assert table is not None
 
 
 def test_database_path_uses_default_when_environment_variable_is_missing(
@@ -130,3 +106,33 @@ def test_admin_api_key_rejects_when_not_configured(monkeypatch):
         get_admin_api_key("test-admin-secret")
 
     assert error.value.status_code == 401
+
+
+def test_authenticated_store_id_rejects_invalid_api_key(tmp_path):
+    from fastapi import HTTPException
+
+    from api.dependencies import get_authenticated_store_id
+    from application.authenticate_store_use_case import (
+        AuthenticateStoreUseCase,
+    )
+    from infrastructure.sqlite_store_credential_repository import (
+        SQLiteStoreCredentialRepository,
+    )
+    from infrastructure.sqlite_store_repository import SQLiteStoreRepository
+
+    database_path = tmp_path / "authentication.db"
+    store_repository = SQLiteStoreRepository(database_path)
+    credential_repository = SQLiteStoreCredentialRepository(database_path)
+    use_case = AuthenticateStoreUseCase(
+        store_repository,
+        credential_repository,
+    )
+
+    with pytest.raises(HTTPException) as error:
+        get_authenticated_store_id(
+            api_key="invalid-key",
+            use_case=use_case,
+        )
+
+    assert error.value.status_code == 401
+    assert error.value.detail == "Invalid or inactive API key"

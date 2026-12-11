@@ -84,3 +84,9 @@ def test_store_status_is_immutable():
 
     with pytest.raises(AttributeError):
         setattr(store, attribute, value)
+
+
+def test_store_name_is_empty_by_default():
+    store = Store.create()
+
+    assert store.name == ""
