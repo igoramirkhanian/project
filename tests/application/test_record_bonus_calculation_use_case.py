@@ -1,4 +1,5 @@
-from decimal import Decimal
+from decimal import Decimal, DecimalTuple
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -176,7 +177,7 @@ def test_rejects_non_finite_balances(invalid_balance):
 
     use_case, ledger, projection = create_use_case()
 
-    with pytest.raises(ValueError, match="Balances must be finite"):
+    with pytest.raises(ValueError, match="^Balances must be finite$"):
         use_case.execute(
             store_id=store_id,
             calculation_id=calculation_id,
@@ -290,3 +291,50 @@ def test_records_store_id_in_bonus_ledger_entry():
 
     assert len(ledger.entries) == 1
     assert ledger.entries[0].store_id == store_id
+
+
+def test_required_precision_has_minimum_of_28():
+    assert (
+        RecordBonusCalculationUseCase._required_precision(
+            Decimal("10.00"),
+            Decimal("20.00"),
+        )
+        == 28
+    )
+
+
+def test_required_precision_accounts_for_decimal_exponent():
+    balance = Decimal("12345678901234567890.12345678901234567890")
+
+    assert (
+        RecordBonusCalculationUseCase._required_precision(
+            balance,
+            balance,
+        )
+        == 62
+    )
+
+
+def test_required_precision_rejects_non_integer_exponent():
+    class CustomDecimal(Decimal):
+        def as_tuple(self) -> DecimalTuple:
+            return cast(
+                DecimalTuple,
+                type(
+                    "DecimalTuple",
+                    (),
+                    {
+                        "exponent": "custom",
+                        "digits": (1,),
+                    },
+                )(),
+            )
+
+    with pytest.raises(
+        TypeError,
+        match="^Balance exponent must be an integer$",
+    ):
+        RecordBonusCalculationUseCase._required_precision(
+            CustomDecimal("10.00"),
+            Decimal("20.00"),
+        )

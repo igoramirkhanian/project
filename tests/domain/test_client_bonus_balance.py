@@ -61,13 +61,13 @@ def test_balance_accepts_non_negative_values(value: Decimal):
 
 
 def test_negative_balance_is_rejected():
-    with pytest.raises(ValueError, match="balance cannot be negative"):
+    with pytest.raises(ValueError, match="^balance cannot be negative$"):
         create_balance(Decimal("-0.01"))
 
 
 @pytest.mark.parametrize("value", [100.0, 100, "100.00"])
 def test_non_decimal_balance_is_rejected(value: object):
-    with pytest.raises(ValueError, match="balance must be a Decimal"):
+    with pytest.raises(ValueError, match="^balance must be a Decimal$"):
         ClientBonusBalance(
             store_id=uuid4(),
             client_id=uuid4(),
@@ -84,12 +84,12 @@ def test_non_decimal_balance_is_rejected(value: object):
     ],
 )
 def test_non_finite_balance_is_rejected(value: Decimal):
-    with pytest.raises(ValueError, match="balance must be finite"):
+    with pytest.raises(ValueError, match="^balance must be finite$"):
         create_balance(value)
 
 
 def test_invalid_store_id_is_rejected():
-    with pytest.raises(ValueError, match="store_id must be a UUID"):
+    with pytest.raises(ValueError, match="^store_id must be a UUID$"):
         ClientBonusBalance(
             store_id="invalid",  # type: ignore[arg-type]
             client_id=uuid4(),
@@ -98,7 +98,7 @@ def test_invalid_store_id_is_rejected():
 
 
 def test_invalid_client_id_is_rejected():
-    with pytest.raises(ValueError, match="client_id must be a UUID"):
+    with pytest.raises(ValueError, match="^client_id must be a UUID$"):
         ClientBonusBalance(
             store_id=uuid4(),
             client_id="invalid",  # type: ignore[arg-type]

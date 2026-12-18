@@ -67,7 +67,7 @@ def test_calculation_accepts_valid_sha256_hash():
 def test_calculation_rejects_invalid_hash(request_hash: str):
     with pytest.raises(
         ValueError,
-        match="request_hash must contain 64 hexadecimal characters",
+        match="^request_hash must contain 64 hexadecimal characters$",
     ):
         BonusCalculation.create(
             store_id=uuid4(),
@@ -77,7 +77,7 @@ def test_calculation_rejects_invalid_hash(request_hash: str):
 
 
 def test_calculation_rejects_invalid_id():
-    with pytest.raises(ValueError, match="id must be a UUID"):
+    with pytest.raises(ValueError, match="^id must be a UUID$"):
         BonusCalculation(
             id="invalid",  # type: ignore[arg-type]
             store_id=uuid4(),
@@ -87,7 +87,7 @@ def test_calculation_rejects_invalid_id():
 
 
 def test_calculation_rejects_invalid_store_id():
-    with pytest.raises(ValueError, match="store_id must be a UUID"):
+    with pytest.raises(ValueError, match="^store_id must be a UUID$"):
         BonusCalculation(
             id=uuid4(),
             store_id="invalid",  # type: ignore[arg-type]
@@ -99,7 +99,7 @@ def test_calculation_rejects_invalid_store_id():
 def test_calculation_rejects_invalid_idempotency_key():
     with pytest.raises(
         ValueError,
-        match="idempotency_key must be a string or None",
+        match="^idempotency_key must be a string or None$",
     ):
         BonusCalculation(
             id=uuid4(),

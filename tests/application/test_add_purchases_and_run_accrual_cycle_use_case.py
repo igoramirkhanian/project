@@ -161,7 +161,7 @@ def test_rejects_idempotency_key_without_bonus_calculation_dependencies():
 
     with pytest.raises(
         RuntimeError,
-        match="Idempotency requires bonus calculation dependencies",
+        match="^Idempotency requires bonus calculation dependencies$",
     ):
         use_case.execute(
             store_id=store_id,

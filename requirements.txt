@@ -19,3 +19,5 @@ toolz==1.1.0
 typing_extensions==4.16.0
 wheel==0.47.0
 python-dotenv==1.2.4
+
+cryptography==51.0.1
