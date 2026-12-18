@@ -18,7 +18,7 @@
 | Бизнес-логика | [`business-logic/accrual-and-distribution.md`](business-logic/accrual-and-distribution.md) | Разделы 5–6 и 21: алгоритм начисления, ограничения распределения, числовая точность и вычислительные адаптеры |
 | Бизнес-логика | [`business-logic/ledger-and-idempotency.md`](business-logic/ledger-and-idempotency.md) | Разделы 22–23: идемпотентность, бонусный ledger и проекция клиентских балансов |
 | API | [`api/http-api.md`](api/http-api.md) | Разделы 4, 9 и 13: маршруты, контракты, DTO и ошибки HTTP API |
-| Безопасность | `security/authentication.md` | Разделы 8 и 18: авторизация, ключи доступа и обращение с секретами |
+| Безопасность | [`security/authentication.md`](security/authentication.md) | Разделы 8 и 18: авторизация, ключи доступа и обращение с секретами |
 | Инфраструктура | `infrastructure/database.md` | Раздел 12: схема SQLite, таблицы, связи и транзакции хранения |
 | Инфраструктура | `infrastructure/registration-and-email.md` | Разделы 7 и 17: регистрационные заявки, почтовый outbox, шифрование и SMTP |
 | Эксплуатация | `operations/deployment.md` | Раздел 14: окружение, конфигурация, зависимости и ограничения развёртывания |
@@ -45,3 +45,4 @@
 | 3 | Перенесены разделы 5–6 и 21 в `business-logic/accrual-and-distribution.md`: алгоритм начислений, точность вычислений и адаптеры распределения. |
 | 4 | Перенесены разделы 22–23 в `business-logic/ledger-and-idempotency.md`: идемпотентность, бонусный ledger и проекция клиентских балансов. |
 | 5 | Перенесены разделы 4, 9 и 13 в `api/http-api.md`: маршруты, контракты, DTO и ошибки HTTP API. |
+| 6 | Перенесены разделы 8 и 18 в `security/authentication.md`: модель безопасности, аутентификация и обращение с секретами. |
