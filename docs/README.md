@@ -23,7 +23,7 @@
 | Инфраструктура | [`infrastructure/registration-and-email.md`](infrastructure/registration-and-email.md) | Разделы 7 и 17: регистрационные заявки, почтовый outbox, шифрование и SMTP |
 | Эксплуатация | [`operations/deployment.md`](operations/deployment.md) | Раздел 14: окружение, конфигурация, зависимости и ограничения развёртывания |
 | Архитектура | [`architecture/application-and-transactions.md`](architecture/application-and-transactions.md) | Раздел 16: сборка приложения, зависимости, Unit of Work и границы транзакций |
-| Архитектура | `architecture/domain-models.md` | Раздел 19: доменные модели и инварианты |
+| Архитектура | [`architecture/domain-models.md`](architecture/domain-models.md) | Раздел 19: доменные модели и инварианты |
 | Разработка | `development/testing.md` | Раздел 20: архитектура тестового набора |
 | Разработка | `development/quality-checks.md` | Раздел 15: регламент проверок после изменений |
 
@@ -50,3 +50,4 @@
 | 8 | Перенесены разделы 7 и 17 в `infrastructure/registration-and-email.md`: регистрационные заявки, состояния outbox, шифрование, SMTP и ограничения фактической реализации. |
 | 9 | Перенесён раздел 14 в `operations/deployment.md`: состав окружения, зависимости, переменные конфигурации и ограничения развёртывания. |
 | 10 | Перенесён раздел 16 в `architecture/application-and-transactions.md`: сборка зависимостей, RepositoryProvider, Unit of Work и транзакционные границы. |
+| 11 | Перенесён раздел 19 в `architecture/domain-models.md`: доменные сущности, статусы, фабрики создания и инварианты предметной области. |
