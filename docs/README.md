@@ -25,7 +25,8 @@
 | Архитектура | [`architecture/application-and-transactions.md`](architecture/application-and-transactions.md) | Раздел 16: сборка приложения, зависимости, Unit of Work и границы транзакций |
 | Архитектура | [`architecture/domain-models.md`](architecture/domain-models.md) | Раздел 19: доменные модели и инварианты |
 | Разработка | [`development/testing.md`](development/testing.md) | Раздел 20: архитектура тестового набора |
-| Разработка | [`development/quality-checks.md`](development/quality-checks.md) | Раздел 15: регламент проверок после изменений |
+| Разработка | [`development/quality-checks.md`](development/quality-checks.md) | Разделы 10 и 15: общий набор проверок и регламент проверок после изменений |
+| Разработка | [`development/documentation-status.md`](development/documentation-status.md) | Раздел 11: открытые вопросы и статус их документального покрытия |
 
 ## Правила ведения документации
 
@@ -53,3 +54,4 @@
 | 11 | Перенесён раздел 19 в `architecture/domain-models.md`: доменные сущности, статусы, фабрики создания и инварианты предметной области. |
 | 12 | Перенесён раздел 20 в `development/testing.md`: структура тестов, уровни проверок, изоляция данных и mutation testing. |
 | 13 | Перенесён раздел 15 в `development/quality-checks.md`: быстрые и дополнительные проверки, E2E, mutation testing и завершение изменений. |
+| 14 | Перенесены раздел 10 в `development/quality-checks.md` и раздел 11 в `development/documentation-status.md`; устранены повторяющиеся заголовки в документе регистрации и почтового outbox. |
