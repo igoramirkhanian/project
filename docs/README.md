@@ -20,7 +20,7 @@
 | API | [`api/http-api.md`](api/http-api.md) | Разделы 4, 9 и 13: маршруты, контракты, DTO и ошибки HTTP API |
 | Безопасность | [`security/authentication.md`](security/authentication.md) | Разделы 8 и 18: авторизация, ключи доступа и обращение с секретами |
 | Инфраструктура | [`infrastructure/database.md`](infrastructure/database.md) | Раздел 12: схема SQLite, таблицы, связи и транзакции хранения |
-| Инфраструктура | `infrastructure/registration-and-email.md` | Разделы 7 и 17: регистрационные заявки, почтовый outbox, шифрование и SMTP |
+| Инфраструктура | [`infrastructure/registration-and-email.md`](infrastructure/registration-and-email.md) | Разделы 7 и 17: регистрационные заявки, почтовый outbox, шифрование и SMTP |
 | Эксплуатация | `operations/deployment.md` | Раздел 14: окружение, конфигурация, зависимости и ограничения развёртывания |
 | Архитектура | `architecture/application-and-transactions.md` | Раздел 16: сборка приложения, зависимости, Unit of Work и границы транзакций |
 | Архитектура | `architecture/domain-models.md` | Раздел 19: доменные модели и инварианты |
@@ -47,3 +47,4 @@
 | 5 | Перенесены разделы 4, 9 и 13 в `api/http-api.md`: маршруты, контракты, DTO и ошибки HTTP API. |
 | 6 | Перенесены разделы 8 и 18 в `security/authentication.md`: модель безопасности, аутентификация и обращение с секретами. |
 | 7 | Перенесён раздел 12 в `infrastructure/database.md`: схема SQLite, таблицы, поля, индексы, ограничения и связи. |
+| 8 | Перенесены разделы 7 и 17 в `infrastructure/registration-and-email.md`: регистрационные заявки, состояния outbox, шифрование, SMTP и ограничения фактической реализации. |
