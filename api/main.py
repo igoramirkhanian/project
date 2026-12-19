@@ -13,6 +13,9 @@ from api.dependencies import (
     get_revoke_store_credential_use_case,
     get_store_purchases_use_case,
 )
+from api.store_registration_dependencies import (
+    get_confirm_store_registration_use_case,
+)
 from application.add_purchases_and_run_accrual_cycle_use_case import (
     AddPurchasesAndRunAccrualCycleUseCase,
 )
@@ -20,6 +23,9 @@ from application.calculate_purchases_use_case import (
     CalculatePurchasesUseCase,
 )
 from application.change_store_status_use_case import ChangeStoreStatusUseCase
+from application.confirm_store_registration_use_case import (
+    ConfirmStoreRegistrationUseCase,
+)
 from application.create_store_credential_use_case import (
     CreateStoreCredentialUseCase,
 )
@@ -40,6 +46,9 @@ from application.dto.store_dto import (
     StoreResponse,
 )
 from application.dto.store_mapper import to_store_response
+from application.dto.store_registration_dto import (
+    ConfirmStoreRegistrationRequest,
+)
 from application.get_store_purchases_use_case import GetStorePurchasesUseCase
 from application.idempotency_conflict_error import IdempotencyConflictError
 from application.register_store_use_case import RegisterStoreUseCase
@@ -61,6 +70,32 @@ def register_store(
     )
 
     return to_store_response(store)
+
+
+@app.post(
+    "/stores/registration/confirm",
+    response_model=StoreCredentialResponse,
+)
+def confirm_store_registration(
+    data: ConfirmStoreRegistrationRequest,
+    use_case: ConfirmStoreRegistrationUseCase = Depends(  # noqa: B008
+        get_confirm_store_registration_use_case
+    ),
+):
+    try:
+        result = use_case.execute(data.token)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        ) from error
+
+    return StoreCredentialResponse(
+        credential_id=result.credential.credential_id,
+        store_id=result.credential.store_id,
+        secret_key=result.credential.secret_key,
+        created_at=result.credential.created_at,
+    )
 
 
 @app.patch("/stores/{store_id}/status", response_model=StoreResponse)

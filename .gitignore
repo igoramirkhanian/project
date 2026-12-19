@@ -1,4 +1,3 @@
-
 # Ignore everything by default
 *
 
@@ -22,6 +21,8 @@
 # Root configuration files
 !config.py
 !bootstrap.py
+!bootstrap_email_worker.py
+!run_email_worker.py
 !requirements.txt
 !pytest.ini
 !pyrightconfig.json
@@ -53,7 +54,6 @@ mutants/
 .mypy_cache/
 .ruff_cache/
 .hypothesis/
-
 
 # Local-only files
 benchmark.py

@@ -4,6 +4,7 @@ from api.email_payload_cipher_provider import get_email_payload_cipher
 from api.main import (
     add_purchases,
     change_store_status,
+    confirm_store_registration,
     create_store_credential,
     get_store_purchases,
     recast_values,
@@ -81,6 +82,7 @@ SQLiteStoreRepository.get_by_email  # noqa: B018  # pyright: ignore[reportUnused
 __all__ = [
     "add_purchases",
     "change_store_status",
+    "confirm_store_registration",
     "create_store_credential",
     "get_store_purchases",
     "recast_values",

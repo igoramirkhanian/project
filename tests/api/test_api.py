@@ -571,3 +571,125 @@ def test_revoke_store_credential_returns_404_for_missing_credential(
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Credential not found"
+
+
+def _create_pending_registration_for_confirmation(database_path):
+    import hashlib
+    from datetime import UTC, datetime, timedelta
+
+    from domain.store_registration_request import StoreRegistrationRequest
+    from infrastructure.sqlite_store_registration_request_repository import (
+        SQLiteStoreRegistrationRequestRepository,
+    )
+    from infrastructure.sqlite_store_repository import SQLiteStoreRepository
+
+    SQLiteStoreRepository(database_path)
+    repository = SQLiteStoreRegistrationRequestRepository(database_path)
+
+    token = "test-registration-confirmation-token"
+    now = datetime.now(UTC)
+
+    request = StoreRegistrationRequest.create(
+        name="Confirmation Test Store",
+        email="confirmation@example.com",
+        phone="+10000000000",
+        token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        token_expires_at=now + timedelta(minutes=30),
+        expires_at=now + timedelta(hours=24),
+    )
+
+    repository.save(request)
+
+    return token, request.id, repository
+
+
+def test_confirm_store_registration_endpoint_creates_active_store(
+    tmp_path,
+    monkeypatch,
+):
+    from infrastructure.sqlite_store_repository import SQLiteStoreRepository
+
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+
+    token, request_id, registration_repository = (
+        _create_pending_registration_for_confirmation(database_path)
+    )
+
+    response = client.post(
+        "/stores/registration/confirm",
+        json={"token": token},
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["secret_key"]
+    assert data["credential_id"]
+    assert data["store_id"]
+    assert data["created_at"]
+
+    request = registration_repository.get_by_id(request_id)
+
+    assert request is not None
+    assert request.status.value == "verified"
+    assert str(request.store_id) == data["store_id"]
+    assert request.verified_at is not None
+    assert request.store_id is not None
+
+    store = SQLiteStoreRepository(database_path).get_by_id(request.store_id)
+
+    assert store is not None
+    assert store.status.value == "active"
+    assert store.email == "confirmation@example.com"
+
+
+def test_confirm_store_registration_endpoint_rejects_invalid_token(
+    tmp_path,
+    monkeypatch,
+):
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+
+    response = client.post(
+        "/stores/registration/confirm",
+        json={"token": "invalid-confirmation-token"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid or expired confirmation token"
+
+
+def test_confirm_store_registration_endpoint_rejects_reused_token(
+    tmp_path,
+    monkeypatch,
+):
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+
+    token, _, _ = _create_pending_registration_for_confirmation(database_path)
+
+    first_response = client.post(
+        "/stores/registration/confirm",
+        json={"token": token},
+    )
+
+    assert first_response.status_code == 200
+
+    second_response = client.post(
+        "/stores/registration/confirm",
+        json={"token": token},
+    )
+
+    assert second_response.status_code == 400
+    assert second_response.json()["detail"] == ("Invalid or expired confirmation token")
+
+
+def test_confirm_store_registration_endpoint_requires_token():
+    response = client.post(
+        "/stores/registration/confirm",
+        json={},
+    )
+
+    assert response.status_code == 422
