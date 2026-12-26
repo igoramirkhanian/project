@@ -137,5 +137,5 @@ newurl  # noqa: B018, F821  # pyright: ignore[reportUnusedExpression, reportUnde
 do_POST  # noqa: B018, F821  # type: ignore[name-defined]
 do_GET  # noqa: B018, F821  # type: ignore[name-defined]
 log_message  # noqa: B018, F821  # type: ignore[name-defined]
-format  # noqa: B018, F821  # type: ignore[name-defined]
+format  # noqa: B018  # type: ignore[name-defined]
 read  # noqa: B018, F821  # type: ignore[name-defined]

@@ -1,0 +1,64 @@
+name: Quality Gate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Python Quality Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt
+
+      - name: Compile Python files
+        run: python -m compileall -q .
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Black
+        run: black --check .
+
+      - name: Mypy
+        run: mypy .
+
+      - name: Pyright
+        run: pyright .
+
+      - name: Bandit
+        run: bandit -r . -x ./tests/,./mutants/ -ll
+
+      - name: Vulture
+        run: vulture . vulture_whitelist.py --exclude "mutants"
+
+      - name: Import Linter
+        run: lint-imports
+
+      - name: Pytest with branch coverage
+        run: |
+          env -u E2E_DATABASE_PATH python -m pytest -q \
+            --cov=api \
+            --cov=application \
+            --cov=domain \
+            --cov=infrastructure \
+            --cov-branch \
+            --cov-fail-under=99 \
+            --cov-report=term-missing

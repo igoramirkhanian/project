@@ -76,3 +76,9 @@ update_store_request.py
 # Store deletion CLI and bootstrap
 !delete_store.py
 !bootstrap_store_deletion.py
+!requirements-ci.txt
+
+# GitHub Actions
+!.github/
+!.github/workflows/
+!.github/workflows/quality-gate.yml
