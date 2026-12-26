@@ -1,8 +1,11 @@
-import hashlib
+import hmac
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from application.confirmation_challenge_provider import (
+    ConfirmationChallengeProvider,
+)
 from application.create_store_credential_use_case import (
     CreateStoreCredentialUseCase,
 )
@@ -37,55 +40,78 @@ class ConfirmStoreRegistrationUseCase:
         store_repository: StoreRepository,
         credential_use_case: CreateStoreCredentialUseCase,
         unit_of_work: UnitOfWork,
+        challenge_provider: ConfirmationChallengeProvider,
         clock: Callable[[], datetime] = _utc_now,
     ):
         self.registration_repository = registration_repository
         self.store_repository = store_repository
         self.credential_use_case = credential_use_case
         self.unit_of_work = unit_of_work
+        self.challenge_provider = challenge_provider
         self.clock = clock
 
-    def execute(self, token: str) -> ConfirmedStoreRegistration:
-        if not token or not token.strip():
-            raise ValueError("Invalid confirmation token")
+    def execute(
+        self,
+        email: str,
+        code: str,
+    ) -> ConfirmedStoreRegistration:
+        normalized_email = email.strip().lower()
 
-        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        if not normalized_email or not code or not code.strip():
+            raise ValueError("Invalid confirmation code")
+
+        code_hash = self.challenge_provider.digest(code)
         now = self.clock()
+        invalid_confirmation = False
+        confirmed_registration = None
 
         with self.unit_of_work.transaction():
-            request = self.registration_repository.get_by_token_hash(token_hash)
+            request = self.registration_repository.get_pending_by_email(
+                normalized_email
+            )
 
             if request is None or not request.can_be_confirmed(now):
-                raise ValueError("Invalid or expired confirmation token")
-
-            if self.store_repository.get_by_email(request.email) is not None:
+                invalid_confirmation = True
+            elif not hmac.compare_digest(request.token_hash, code_hash):
+                updated_request = request.register_failed_attempt()
+                self.registration_repository.update(updated_request)
+                invalid_confirmation = True
+            elif self.store_repository.get_by_email(normalized_email) is not None:
                 raise ValueError("Store with this email already exists")
+            else:
+                store = replace(
+                    Store.create(
+                        name=request.name,
+                        email=request.email,
+                        phone=request.phone,
+                    ),
+                    status=StoreStatus.ACTIVE,
+                )
 
-            store = replace(
-                Store.create(
-                    name=request.name,
-                    email=request.email,
-                    phone=request.phone,
-                ),
-                status=StoreStatus.ACTIVE,
-            )
+                self.store_repository.save(store)
 
-            self.store_repository.save(store)
+                credential = self.credential_use_case.execute(store.id)
 
-            credential = self.credential_use_case.execute(store.id)
+                verified_request = request.mark_verified(
+                    store_id=store.id,
+                    now=now,
+                )
 
-            verified_request = request.mark_verified(
-                store_id=store.id,
-                now=now,
-            )
+                if verified_request is request:
+                    raise ValueError("Registration request cannot be confirmed")
 
-            if verified_request is request:
-                raise ValueError("Registration request cannot be confirmed")
+                self.registration_repository.update(verified_request)
 
-            self.registration_repository.update(verified_request)
+                confirmed_registration = ConfirmedStoreRegistration(
+                    request=verified_request,
+                    store=store,
+                    credential=credential,
+                )
 
-        return ConfirmedStoreRegistration(
-            request=verified_request,
-            store=store,
-            credential=credential,
-        )
+        if invalid_confirmation:
+            raise ValueError("Invalid or expired confirmation code")
+
+        if confirmed_registration is None:
+            raise ValueError("Registration request cannot be confirmed")
+
+        return confirmed_registration

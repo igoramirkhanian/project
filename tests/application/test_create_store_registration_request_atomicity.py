@@ -7,6 +7,9 @@ from application.create_store_registration_request_use_case import (
     CreateStoreRegistrationRequestUseCase,
 )
 from domain.email_outbox_message import EmailOutboxMessage
+from infrastructure.hmac_confirmation_challenge_provider import (
+    HmacConfirmationChallengeProvider,
+)
 from infrastructure.sqlite_email_outbox_repository import (
     SQLiteEmailOutboxRepository,
 )
@@ -64,9 +67,10 @@ def create_sqlite_use_case(
         email_outbox_repository=email_outbox_repository,
         email_payload_cipher=FakeEmailPayloadCipher(),
         unit_of_work=unit_of_work,
-        confirmation_base_url="https://example.com/registration/confirm",
+        challenge_provider=HmacConfirmationChallengeProvider(
+            "test-registration-code-pepper-32-bytes"
+        ),
         clock=lambda: now,
-        token_generator=lambda _: "integration-test-token",
     )
 
     return (

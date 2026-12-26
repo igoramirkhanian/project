@@ -70,3 +70,30 @@ def test_nested_transaction_is_rejected(tmp_path):
             pass
 
         assert uow.connection is connection
+
+
+def test_transaction_enables_foreign_key_constraints(tmp_path):
+    database_path = tmp_path / "foreign_keys.db"
+
+    with closing(sqlite3.connect(database_path)) as connection, connection:
+        connection.execute("CREATE TABLE stores (id INTEGER PRIMARY KEY)")
+        connection.execute("""
+            CREATE TABLE credentials (
+                store_id INTEGER NOT NULL,
+                FOREIGN KEY (store_id) REFERENCES stores(id)
+            )
+            """)
+
+    uow = SQLiteUnitOfWork(database_path)
+
+    with uow.transaction() as connection:
+        enabled = connection.execute("PRAGMA foreign_keys").fetchone()[0]
+        assert enabled == 1
+
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "INSERT INTO credentials (store_id) VALUES (?)",
+                (999,),
+            )
+
+    assert uow.connection is None

@@ -18,6 +18,7 @@ class SQLiteUnitOfWork:
         self.connection = connection
 
         try:
+            connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("BEGIN IMMEDIATE")
             yield connection
             connection.commit()

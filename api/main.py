@@ -83,7 +83,7 @@ def confirm_store_registration(
     ),
 ):
     try:
-        result = use_case.execute(data.token)
+        result = use_case.execute(data.email, data.code)
     except ValueError as error:
         raise HTTPException(
             status_code=400,
@@ -237,3 +237,16 @@ def get_store_purchases(
     return StorePurchasesResponse(
         items=[to_store_purchase_response(purchase) for purchase in purchases]
     )
+
+
+from api.store_registration_routes import router as store_registration_router
+
+app.include_router(store_registration_router)
+
+from api.credential_rotation_routes import router as credential_rotation_router
+
+app.include_router(credential_rotation_router)
+
+from api.credential_recovery_routes import router as credential_recovery_router
+
+app.include_router(credential_recovery_router)

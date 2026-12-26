@@ -574,10 +574,12 @@ def test_revoke_store_credential_returns_404_for_missing_credential(
 
 
 def _create_pending_registration_for_confirmation(database_path):
-    import hashlib
     from datetime import UTC, datetime, timedelta
 
     from domain.store_registration_request import StoreRegistrationRequest
+    from infrastructure.hmac_confirmation_challenge_provider import (
+        HmacConfirmationChallengeProvider,
+    )
     from infrastructure.sqlite_store_registration_request_repository import (
         SQLiteStoreRegistrationRequestRepository,
     )
@@ -586,21 +588,24 @@ def _create_pending_registration_for_confirmation(database_path):
     SQLiteStoreRepository(database_path)
     repository = SQLiteStoreRegistrationRequestRepository(database_path)
 
-    token = "test-registration-confirmation-token"
+    challenge_provider = HmacConfirmationChallengeProvider(
+        "test-registration-code-pepper-32-bytes"
+    )
+    code = "123456"
     now = datetime.now(UTC)
 
     request = StoreRegistrationRequest.create(
         name="Confirmation Test Store",
         email="confirmation@example.com",
         phone="+10000000000",
-        token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        token_hash=challenge_provider.digest(code),
         token_expires_at=now + timedelta(minutes=30),
         expires_at=now + timedelta(hours=24),
     )
 
     repository.save(request)
 
-    return token, request.id, repository
+    return code, request.id, repository
 
 
 def test_confirm_store_registration_endpoint_creates_active_store(
@@ -611,14 +616,18 @@ def test_confirm_store_registration_endpoint_creates_active_store(
 
     database_path = tmp_path / "purchases.db"
     monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv(
+        "REGISTRATION_CODE_PEPPER",
+        "test-registration-code-pepper-32-bytes",
+    )
 
-    token, request_id, registration_repository = (
+    code, request_id, registration_repository = (
         _create_pending_registration_for_confirmation(database_path)
     )
 
     response = client.post(
         "/stores/registration/confirm",
-        json={"token": token},
+        json={"email": "confirmation@example.com", "code": code},
     )
 
     assert response.status_code == 200
@@ -645,51 +654,303 @@ def test_confirm_store_registration_endpoint_creates_active_store(
     assert store.email == "confirmation@example.com"
 
 
-def test_confirm_store_registration_endpoint_rejects_invalid_token(
+def test_confirm_store_registration_endpoint_rejects_invalid_code(
     tmp_path,
     monkeypatch,
 ):
     database_path = tmp_path / "purchases.db"
     monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv(
+        "REGISTRATION_CODE_PEPPER",
+        "test-registration-code-pepper-32-bytes",
+    )
+
+    _, request_id, registration_repository = (
+        _create_pending_registration_for_confirmation(database_path)
+    )
 
     response = client.post(
         "/stores/registration/confirm",
-        json={"token": "invalid-confirmation-token"},
+        json={"email": "confirmation@example.com", "code": "654321"},
     )
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "Invalid or expired confirmation token"
+    assert response.json()["detail"] == "Invalid or expired confirmation code"
+
+    request = registration_repository.get_by_id(request_id)
+
+    assert request is not None
+    assert request.failed_attempts == 1
 
 
-def test_confirm_store_registration_endpoint_rejects_reused_token(
+def test_confirm_store_registration_endpoint_rejects_reused_code(
     tmp_path,
     monkeypatch,
 ):
     database_path = tmp_path / "purchases.db"
     monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv(
+        "REGISTRATION_CODE_PEPPER",
+        "test-registration-code-pepper-32-bytes",
+    )
 
-    token, _, _ = _create_pending_registration_for_confirmation(database_path)
+    code, _, _ = _create_pending_registration_for_confirmation(database_path)
+
+    payload = {
+        "email": "confirmation@example.com",
+        "code": code,
+    }
 
     first_response = client.post(
         "/stores/registration/confirm",
-        json={"token": token},
+        json=payload,
     )
 
     assert first_response.status_code == 200
 
     second_response = client.post(
         "/stores/registration/confirm",
-        json={"token": token},
+        json=payload,
     )
 
     assert second_response.status_code == 400
-    assert second_response.json()["detail"] == ("Invalid or expired confirmation token")
+    assert second_response.json()["detail"] == ("Invalid or expired confirmation code")
 
 
-def test_confirm_store_registration_endpoint_requires_token():
+def test_confirm_store_registration_endpoint_rejects_invalid_code_format(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "PURCHASES_DATABASE_PATH",
+        str(tmp_path / "purchases.db"),
+    )
+    monkeypatch.setenv(
+        "REGISTRATION_CODE_PEPPER",
+        "test-registration-code-pepper-32-bytes",
+    )
+
+    response = client.post(
+        "/stores/registration/confirm",
+        json={"email": "confirmation@example.com", "code": "12345"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_confirm_store_registration_endpoint_requires_email_and_code(
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        "REGISTRATION_CODE_PEPPER",
+        "test-registration-code-pepper-32-bytes",
+    )
+
     response = client.post(
         "/stores/registration/confirm",
         json={},
     )
 
     assert response.status_code == 422
+
+
+def test_create_store_registration_endpoint_creates_request_and_email(
+    tmp_path,
+    monkeypatch,
+):
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from cryptography.fernet import Fernet
+
+    from infrastructure.fernet_email_payload_cipher import (
+        FernetEmailPayloadCipher,
+    )
+    from infrastructure.sqlite_email_outbox_repository import (
+        SQLiteEmailOutboxRepository,
+    )
+    from infrastructure.sqlite_store_registration_request_repository import (
+        SQLiteStoreRegistrationRequestRepository,
+    )
+
+    database_path = tmp_path / "purchases.db"
+    encryption_key = Fernet.generate_key().decode()
+
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv(
+        "REGISTRATION_CODE_PEPPER",
+        "test-registration-code-pepper-32-bytes",
+    )
+    monkeypatch.setenv("EMAIL_ENCRYPTION_KEY", encryption_key)
+
+    response = client.post(
+        "/stores/registration",
+        json={
+            "name": "New Test Store",
+            "email": "new-store@example.com",
+            "phone": "+10000000000",
+        },
+    )
+
+    assert response.status_code == 202
+    assert response.json()["message"] == (
+        "Если регистрация возможна, код подтверждения "
+        "будет отправлен на указанный адрес."
+    )
+    request_id = response.json()["request_id"]
+
+    registration_repository = SQLiteStoreRegistrationRequestRepository(database_path)
+    request = registration_repository.get_pending_by_email("new-store@example.com")
+
+    assert request is not None
+    assert request_id == str(request.id)
+
+    status_response = client.get(
+        f"/stores/registration/{request_id}/status",
+    )
+    assert status_response.status_code == 200
+    assert status_response.json() == {"status": "pending"}
+
+    missing_status_response = client.get(
+        f"/stores/registration/{uuid4()}/status",
+    )
+    assert missing_status_response.status_code == 200
+    assert missing_status_response.json() == {"status": "not_found"}
+    assert request.name == "New Test Store"
+
+    outbox_repository = SQLiteEmailOutboxRepository(database_path)
+    messages = outbox_repository.get_due(
+        datetime.now(UTC) + timedelta(minutes=1),
+        limit=10,
+    )
+
+    assert len(messages) == 1
+    assert messages[0].recipient_email == "new-store@example.com"
+
+    cipher = FernetEmailPayloadCipher(encryption_key)
+    payload = json.loads(cipher.decrypt(messages[0].encrypted_payload))
+
+    assert payload["to"] == "new-store@example.com"
+    assert "Код подтверждения регистрации магазина:" in payload["text"]
+    assert "confirmation_url" not in payload
+
+
+def test_resend_store_registration_endpoint_creates_new_code_email(
+    tmp_path,
+    monkeypatch,
+):
+    import json
+    import re
+
+    from cryptography.fernet import Fernet
+
+    from infrastructure.fernet_email_payload_cipher import (
+        FernetEmailPayloadCipher,
+    )
+    from infrastructure.sqlite_email_outbox_repository import (
+        SQLiteEmailOutboxRepository,
+    )
+
+    database_path = tmp_path / "purchases.db"
+    encryption_key = Fernet.generate_key().decode()
+
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv(
+        "REGISTRATION_CODE_PEPPER",
+        "test-registration-code-pepper-32-bytes",
+    )
+    monkeypatch.setenv("EMAIL_ENCRYPTION_KEY", encryption_key)
+
+    _, request_id, registration_repository = (
+        _create_pending_registration_for_confirmation(database_path)
+    )
+    original_request = registration_repository.get_by_id(request_id)
+    assert original_request is not None
+
+    response = client.post(
+        "/stores/registration/resend",
+        json={"email": "confirmation@example.com"},
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {
+        "message": (
+            "Если регистрация возможна, код подтверждения "
+            "будет отправлен на указанный адрес."
+        )
+    }
+
+    updated_request = registration_repository.get_by_id(request_id)
+    assert updated_request is not None
+    assert updated_request.token_hash != original_request.token_hash
+
+    outbox_repository = SQLiteEmailOutboxRepository(database_path)
+    messages = outbox_repository.get_due(
+        __import__("datetime").datetime.now(__import__("datetime").UTC),
+        limit=10,
+    )
+
+    assert len(messages) == 1
+    assert messages[0].recipient_email == "confirmation@example.com"
+
+    cipher = FernetEmailPayloadCipher(encryption_key)
+    payload = json.loads(cipher.decrypt(messages[0].encrypted_payload))
+
+    assert payload["to"] == "confirmation@example.com"
+    assert re.search(r"(?<!\d)\d{6}(?!\d)", payload["text"])
+    assert "confirmation_url" not in payload
+
+
+def test_create_store_registration_rejects_existing_email(
+    tmp_path,
+    monkeypatch,
+):
+    from datetime import UTC, datetime, timedelta
+
+    from domain.store import Store
+    from infrastructure.sqlite_email_outbox_repository import (
+        SQLiteEmailOutboxRepository,
+    )
+    from infrastructure.sqlite_store_registration_request_repository import (
+        SQLiteStoreRegistrationRequestRepository,
+    )
+    from infrastructure.sqlite_store_repository import SQLiteStoreRepository
+
+    database_path = tmp_path / "purchases.db"
+    monkeypatch.setenv("PURCHASES_DATABASE_PATH", str(database_path))
+    monkeypatch.setenv(
+        "REGISTRATION_CODE_PEPPER",
+        "test-registration-code-pepper-32-bytes",
+    )
+
+    store_repository = SQLiteStoreRepository(database_path)
+    store_repository.save(
+        Store.create(
+            name="Existing Store",
+            email="ammigo403@gmail.com",
+        )
+    )
+
+    response = client.post(
+        "/stores/registration",
+        json={
+            "name": "Another Store",
+            "email": "AMMIGO403@GMAIL.COM",
+            "phone": "+10000000000",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Email is already in use"
+
+    registration_repository = SQLiteStoreRegistrationRequestRepository(database_path)
+    outbox_repository = SQLiteEmailOutboxRepository(database_path)
+
+    assert registration_repository.get_pending_by_email("ammigo403@gmail.com") is None
+    assert (
+        outbox_repository.get_due(
+            datetime.now(UTC) + timedelta(minutes=1),
+            limit=10,
+        )
+        == []
+    )

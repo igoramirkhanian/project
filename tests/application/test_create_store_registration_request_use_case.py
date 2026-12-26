@@ -1,10 +1,7 @@
-import hashlib
 import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
-
-import pytest
 
 from application.create_store_registration_request_use_case import (
     EMAIL_SUBJECT,
@@ -13,6 +10,21 @@ from application.create_store_registration_request_use_case import (
 from domain.email_outbox_message import EmailOutboxMessage
 from domain.store import Store
 from domain.store_registration_request import StoreRegistrationRequest
+
+
+class FakeChallengeProvider:
+    def __init__(self, code: str = "123456"):
+        self.code = code
+        self.generated_count = 0
+        self.digested_values: list[str] = []
+
+    def generate(self) -> str:
+        self.generated_count += 1
+        return self.code
+
+    def digest(self, value: str) -> str:
+        self.digested_values.append(value)
+        return f"digest:{value}"
 
 
 class FakeRegistrationRepository:
@@ -90,25 +102,13 @@ class FakeEmailOutboxRepository:
             None,
         )
 
-    def get_due(
-        self,
-        now: datetime,
-        limit: int,
-    ) -> list[EmailOutboxMessage]:
+    def get_due(self, now: datetime, limit: int):
         return []
 
-    def claim_due(
-        self,
-        now: datetime,
-        limit: int,
-    ) -> list[EmailOutboxMessage]:
+    def claim_due(self, now: datetime, limit: int):
         return []
 
-    def get_stale_processing(
-        self,
-        now: datetime,
-        limit: int,
-    ) -> list[EmailOutboxMessage]:
+    def get_stale_processing(self, now: datetime, limit: int):
         return []
 
     def update(
@@ -119,30 +119,16 @@ class FakeEmailOutboxRepository:
     ) -> None:
         return None
 
-    def count_sent_since(
-        self,
-        recipient_email: str,
-        since: datetime,
-    ) -> int:
+    def count_sent_since(self, recipient_email: str, since: datetime) -> int:
         return 0
 
-    def get_latest_sent_at(
-        self,
-        recipient_email: str,
-    ) -> datetime | None:
+    def get_latest_sent_at(self, recipient_email: str) -> datetime | None:
         return None
 
-    def count_created_since(
-        self,
-        recipient_email: str,
-        since: datetime,
-    ) -> int:
+    def count_created_since(self, recipient_email: str, since: datetime) -> int:
         return 0
 
-    def get_latest_created_at(
-        self,
-        recipient_email: str,
-    ) -> datetime | None:
+    def get_latest_created_at(self, recipient_email: str) -> datetime | None:
         return None
 
 
@@ -183,15 +169,15 @@ def create_use_case(
     outbox_repository=None,
     cipher=None,
     unit_of_work=None,
+    challenge_provider=None,
     clock=None,
-    token_generator=None,
-    confirmation_base_url="https://example.com/registration/confirm",
 ):
     registration_repository = registration_repository or FakeRegistrationRepository()
     store_repository = store_repository or FakeStoreRepository()
     outbox_repository = outbox_repository or FakeEmailOutboxRepository()
     cipher = cipher or FakeEmailPayloadCipher()
     unit_of_work = unit_of_work or FakeUnitOfWork()
+    challenge_provider = challenge_provider or FakeChallengeProvider()
 
     use_case = CreateStoreRegistrationRequestUseCase(
         registration_repository=registration_repository,
@@ -199,9 +185,8 @@ def create_use_case(
         email_outbox_repository=outbox_repository,
         email_payload_cipher=cipher,
         unit_of_work=unit_of_work,
-        confirmation_base_url=confirmation_base_url,
+        challenge_provider=challenge_provider,
         **({"clock": clock} if clock is not None else {}),
-        token_generator=token_generator or (lambda _: "test-secret-token"),
     )
 
     return (
@@ -211,12 +196,13 @@ def create_use_case(
         outbox_repository,
         cipher,
         unit_of_work,
+        challenge_provider,
     )
 
 
 def test_create_registration_request_and_enqueue_confirmation_email():
     now = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
-    token = "test-secret-token"
+    code = "123456"
 
     (
         use_case,
@@ -225,10 +211,8 @@ def test_create_registration_request_and_enqueue_confirmation_email():
         outbox_repository,
         cipher,
         unit_of_work,
-    ) = create_use_case(
-        clock=lambda: now,
-        token_generator=lambda _: token,
-    )
+        challenge_provider,
+    ) = create_use_case(clock=lambda: now)
 
     result = use_case.execute(
         name="Example Store",
@@ -237,7 +221,7 @@ def test_create_registration_request_and_enqueue_confirmation_email():
     )
 
     assert result is not None
-    assert result.token == token
+    assert result.code == code
     assert unit_of_work.transaction_count == 1
     assert unit_of_work.transaction_active is False
 
@@ -247,8 +231,9 @@ def test_create_registration_request_and_enqueue_confirmation_email():
     assert request.name == "Example Store"
     assert request.email == "store@example.com"
     assert request.phone == "+123456789"
-    assert request.token_hash == hashlib.sha256(token.encode("utf-8")).hexdigest()
-    assert request.token_hash != token
+    assert request.token_hash == f"digest:{code}"
+    assert request.token_hash != code
+    assert challenge_provider.digested_values == [code]
     assert request.token_expires_at == now + timedelta(minutes=30)
     assert request.expires_at == now + timedelta(hours=24)
     assert registration_repository.requests == [request]
@@ -263,15 +248,11 @@ def test_create_registration_request_and_enqueue_confirmation_email():
     assert len(cipher.plaintexts) == 1
 
     payload = json.loads(cipher.plaintexts[0].decode("utf-8"))
-    confirmation_url = "https://example.com/registration/confirm#" + token
 
     assert payload["to"] == "store@example.com"
     assert payload["subject"] == EMAIL_SUBJECT
-    assert payload["text"] == (
-        "Для подтверждения регистрации магазина перейдите "
-        f"по ссылке: {confirmation_url}"
-    )
-    assert payload["confirmation_url"] == confirmation_url
+    assert payload["text"] == ("Код подтверждения регистрации магазина: 123456")
+    assert "confirmation_url" not in payload
 
 
 def test_does_not_create_request_for_existing_store_email():
@@ -282,6 +263,7 @@ def test_does_not_create_request_for_existing_store_email():
         outbox_repository,
         cipher,
         unit_of_work,
+        challenge_provider,
     ) = create_use_case()
 
     store_repository.stores.append(
@@ -300,6 +282,7 @@ def test_does_not_create_request_for_existing_store_email():
     assert registration_repository.requests == []
     assert outbox_repository.messages == []
     assert cipher.plaintexts == []
+    assert challenge_provider.generated_count == 0
     assert unit_of_work.transaction_count == 1
 
 
@@ -311,6 +294,7 @@ def test_does_not_create_duplicate_pending_request():
         outbox_repository,
         cipher,
         _,
+        challenge_provider,
     ) = create_use_case()
 
     existing_request = StoreRegistrationRequest.create(
@@ -332,17 +316,14 @@ def test_does_not_create_duplicate_pending_request():
     assert registration_repository.requests == [existing_request]
     assert outbox_repository.messages == []
     assert cipher.plaintexts == []
+    assert challenge_provider.generated_count == 0
 
 
-def test_token_is_generated_with_32_bytes_entropy():
-    received_sizes: list[int] = []
+def test_generates_and_digests_confirmation_code():
+    provider = FakeChallengeProvider(code="654321")
 
-    def token_generator(size: int) -> str:
-        received_sizes.append(size)
-        return "generated-token"
-
-    use_case, _, _, outbox_repository, _, _ = create_use_case(
-        token_generator=token_generator,
+    use_case, _, _, outbox_repository, _, _, _ = create_use_case(
+        challenge_provider=provider,
     )
 
     result = use_case.execute(
@@ -351,12 +332,15 @@ def test_token_is_generated_with_32_bytes_entropy():
     )
 
     assert result is not None
-    assert received_sizes == [32]
+    assert result.code == "654321"
+    assert provider.generated_count == 1
+    assert provider.digested_values == ["654321"]
+    assert result.request.token_hash == "digest:654321"
     assert len(outbox_repository.messages) == 1
 
 
 def test_default_clock_returns_utc_aware_registration_dates():
-    use_case, _, _, outbox_repository, _, _ = create_use_case(
+    use_case, _, _, outbox_repository, _, _, _ = create_use_case(
         clock=None,
     )
 
@@ -371,29 +355,3 @@ def test_default_clock_returns_utc_aware_registration_dates():
     assert result.request.token_expires_at.tzinfo is UTC
     assert result.request.expires_at.tzinfo is UTC
     assert before <= outbox_repository.messages[0].created_at <= after
-
-
-def test_confirmation_base_url_removes_trailing_slashes():
-    use_case, *_ = create_use_case(
-        confirmation_base_url=("https://example.com/registration/confirm///"),
-    )
-
-    assert use_case.confirmation_base_url == (
-        "https://example.com/registration/confirm"
-    )
-
-
-@pytest.mark.parametrize(
-    "confirmation_base_url",
-    ["", "   ", "/", "///"],
-)
-def test_confirmation_base_url_rejects_empty_values(
-    confirmation_base_url: str,
-):
-    with pytest.raises(
-        ValueError,
-        match="Confirmation base URL must not be empty",
-    ):
-        create_use_case(
-            confirmation_base_url=confirmation_base_url,
-        )

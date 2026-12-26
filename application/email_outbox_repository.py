@@ -2,15 +2,19 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from application.email_outbox_rate_limit_reader import (
+    EmailOutboxRateLimitReader,
+)
+from application.email_outbox_writer import EmailOutboxWriter
 from domain.email_outbox_message import EmailOutboxMessage
 
 
-class EmailOutboxRepository(Protocol):
+class EmailOutboxRepository(
+    EmailOutboxWriter,
+    EmailOutboxRateLimitReader,
+    Protocol,
+):
     """Интерфейс хранения и управления очередью электронных писем."""
-
-    def save(self, message: EmailOutboxMessage) -> None:
-        """Добавить новое сообщение в очередь."""
-        ...
 
     def get_by_id(self, message_id: UUID) -> EmailOutboxMessage | None:
         """Получить сообщение по идентификатору."""
@@ -46,7 +50,7 @@ class EmailOutboxRepository(Protocol):
         expected_claimed_at: datetime,
         expected_attempts: int,
     ) -> None:
-        """Обновить сообщение, только если захват всё ещё принадлежит вызывающему Worker."""
+        """Обновить сообщение при сохранении права обработки Worker."""
         ...
 
     def count_sent_since(
@@ -62,19 +66,4 @@ class EmailOutboxRepository(Protocol):
         recipient_email: str,
     ) -> datetime | None:
         """Получить время последней успешной отправки."""
-        ...
-
-    def count_created_since(
-        self,
-        recipient_email: str,
-        since: datetime,
-    ) -> int:
-        """Посчитать все созданные письма за период независимо от статуса."""
-        ...
-
-    def get_latest_created_at(
-        self,
-        recipient_email: str,
-    ) -> datetime | None:
-        """Получить время создания последнего письма независимо от статуса."""
         ...

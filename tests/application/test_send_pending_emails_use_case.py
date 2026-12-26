@@ -574,3 +574,38 @@ def test_stale_message_without_claimed_at_does_not_stop_recovery():
     assert updated.status == EmailOutboxStatus.SENT
     assert updated.attempts == 2
     assert updated.claimed_at is None
+
+
+def test_send_message_without_claimed_at_returns_without_processing():
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+    message = create_message(now)
+
+    repository = FakeEmailOutboxRepository([message])
+    cipher = FakeEmailPayloadCipher(create_payload())
+    sender = FakeEmailSender()
+    use_case = create_use_case(repository, cipher, sender, now)
+
+    use_case._send_message(message)
+
+    assert cipher.decrypted_values == []
+    assert sender.sent_messages == []
+    assert repository.updated_messages == []
+
+
+def test_stale_processing_message_with_active_claim_is_not_updated():
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+    message = create_message(now).claim(now)
+
+    repository = FakeEmailOutboxRepository([message])
+    repository.stale_messages = [message]
+
+    use_case = create_use_case(
+        repository,
+        FakeEmailPayloadCipher(create_payload()),
+        FakeEmailSender(),
+        now,
+    )
+
+    assert use_case.execute() == 0
+    assert repository.updated_messages == []
+    assert repository.get_by_id(message.id) == message

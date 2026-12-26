@@ -580,3 +580,59 @@ def test_claim_due_returns_empty_for_non_positive_limit(tmp_path, limit):
     repository.save(create_message())
 
     assert repository.claim_due(datetime.now(UTC), limit) == []
+
+
+def test_claim_due_skips_message_when_domain_rejects_claim(tmp_path):
+    from dataclasses import replace
+
+    from domain.email_outbox_message import MAX_ATTEMPTS
+
+    repository = SQLiteEmailOutboxRepository(tmp_path / "outbox.db")
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+    message = replace(create_message(now), attempts=MAX_ATTEMPTS)
+    repository.save(message)
+
+    assert repository.claim_due(now, 10) == []
+    assert repository.get_by_id(message.id) == message
+
+
+def test_claim_due_rejects_claim_without_timestamp(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    repository = SQLiteEmailOutboxRepository(tmp_path / "outbox.db")
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+    repository.save(create_message(now))
+
+    message_without_timestamp = SimpleNamespace(
+        claim=lambda _current_time: SimpleNamespace(claimed_at=None)
+    )
+    monkeypatch.setattr(
+        repository,
+        "_to_message",
+        lambda row: message_without_timestamp,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Claimed email message has no claim timestamp",
+    ):
+        repository.claim_due(now, 10)
+
+
+def test_claim_due_skips_message_when_update_affects_no_rows(tmp_path):
+    repository = SQLiteEmailOutboxRepository(tmp_path / "outbox.db")
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
+    message = create_message(now)
+    repository.save(message)
+
+    with repository._connection() as connection:
+        connection.execute("""
+            CREATE TRIGGER ignore_email_outbox_claim
+            BEFORE UPDATE ON email_outbox
+            BEGIN
+                SELECT RAISE(IGNORE);
+            END
+        """)
+
+    assert repository.claim_due(now, 10) == []
+    assert repository.get_by_id(message.id) == message

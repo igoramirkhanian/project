@@ -1,10 +1,11 @@
-import hashlib
 import json
-import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from application.confirmation_challenge_provider import (
+    ConfirmationChallengeProvider,
+)
 from application.email_outbox_repository import EmailOutboxRepository
 from application.email_payload_cipher import EmailPayloadCipher
 from application.store_registration_request_repository import (
@@ -17,7 +18,6 @@ from domain.store_registration_request import StoreRegistrationRequest
 
 TOKEN_TTL = timedelta(minutes=30)
 REQUEST_TTL = timedelta(hours=24)
-TOKEN_ENTROPY_BYTES = 32
 
 EMAIL_SUBJECT = "Подтверждение регистрации магазина"
 
@@ -25,7 +25,7 @@ EMAIL_SUBJECT = "Подтверждение регистрации магази�
 @dataclass(frozen=True)
 class CreatedStoreRegistrationRequest:
     request: StoreRegistrationRequest
-    token: str
+    code: str
 
 
 def _utc_now() -> datetime:
@@ -40,22 +40,16 @@ class CreateStoreRegistrationRequestUseCase:
         email_outbox_repository: EmailOutboxRepository,
         email_payload_cipher: EmailPayloadCipher,
         unit_of_work: UnitOfWork,
-        confirmation_base_url: str,
+        challenge_provider: ConfirmationChallengeProvider,
         clock: Callable[[], datetime] = _utc_now,
-        token_generator: Callable[[int], str] = secrets.token_urlsafe,
     ):
         self.registration_repository = registration_repository
         self.store_repository = store_repository
         self.email_outbox_repository = email_outbox_repository
         self.email_payload_cipher = email_payload_cipher
         self.unit_of_work = unit_of_work
-        normalized_confirmation_base_url = confirmation_base_url.strip().rstrip("/")
-        if not normalized_confirmation_base_url:
-            raise ValueError("Confirmation base URL must not be empty")
-
-        self.confirmation_base_url = normalized_confirmation_base_url
+        self.challenge_provider = challenge_provider
         self.clock = clock
-        self.token_generator = token_generator
 
     def execute(
         self,
@@ -73,28 +67,22 @@ class CreateStoreRegistrationRequestUseCase:
             if self.registration_repository.get_pending_by_email(normalized_email):
                 return None
 
-            token = self.token_generator(TOKEN_ENTROPY_BYTES)
-            token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+            code = self.challenge_provider.generate()
+            code_hash = self.challenge_provider.digest(code)
 
             request = StoreRegistrationRequest.create(
                 name=name,
                 email=normalized_email,
                 phone=phone,
-                token_hash=token_hash,
+                token_hash=code_hash,
                 token_expires_at=now + TOKEN_TTL,
                 expires_at=now + REQUEST_TTL,
             )
 
-            confirmation_url = f"{self.confirmation_base_url}#{token}"
-
             payload = {
                 "to": normalized_email,
                 "subject": EMAIL_SUBJECT,
-                "text": (
-                    "Для подтверждения регистрации магазина перейдите "
-                    f"по ссылке: {confirmation_url}"
-                ),
-                "confirmation_url": confirmation_url,
+                "text": ("Код подтверждения регистрации магазина: " f"{code}"),
             }
 
             encrypted_payload = self.email_payload_cipher.encrypt(
@@ -112,5 +100,5 @@ class CreateStoreRegistrationRequestUseCase:
 
         return CreatedStoreRegistrationRequest(
             request=request,
-            token=token,
+            code=code,
         )

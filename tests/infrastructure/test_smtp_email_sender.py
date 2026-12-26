@@ -418,3 +418,24 @@ def test_smtp_sender_rejects_invalid_port(port):
             from_email="worker@example.com",
             security="starttls",
         )
+
+
+def test_send_email_does_not_cleanup_when_connection_creation_fails(
+    monkeypatch,
+):
+    smtp_ssl = MagicMock(side_effect=RuntimeError("Unexpected initialization error"))
+    monkeypatch.setattr(
+        "infrastructure.smtp_email_sender.smtplib.SMTP_SSL",
+        smtp_ssl,
+    )
+
+    sender = create_sender("ssl")
+
+    with pytest.raises(RuntimeError, match="Unexpected initialization error"):
+        sender.send(
+            "store@example.com",
+            "Confirm registration",
+            "Confirmation message",
+        )
+
+    smtp_ssl.assert_called_once()

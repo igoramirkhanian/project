@@ -16,6 +16,17 @@ from domain.store import Store
 from domain.store_registration_request import StoreRegistrationRequest
 from domain.store_status import StoreStatus
 
+CONFIRMATION_CODE = "123456"
+CONFIRMATION_EMAIL = "store@example.com"
+
+
+class FakeChallengeProvider:
+    def generate(self):
+        return CONFIRMATION_CODE
+
+    def digest(self, value):
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
 
 class FakeRegistrationRepository:
     def __init__(self, request=None):
@@ -144,6 +155,7 @@ def create_use_case(
         store_repository=store_repository,
         credential_use_case=credential_use_case,
         unit_of_work=unit_of_work,
+        challenge_provider=FakeChallengeProvider(),
         clock=lambda: now,
     )
 
@@ -159,17 +171,19 @@ def create_use_case(
 
 def create_request(
     *,
-    token="confirmation-token",
+    code=CONFIRMATION_CODE,
     now=None,
     **overrides,
 ):
     now = now or datetime(2026, 12, 19, 10, 0, tzinfo=UTC)
 
+    challenge_provider = FakeChallengeProvider()
+
     request = StoreRegistrationRequest.create(
         name="Example Store",
-        email="store@example.com",
+        email=CONFIRMATION_EMAIL,
         phone="+123456789",
-        token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+        token_hash=challenge_provider.digest(code),
         token_expires_at=now + timedelta(minutes=30),
         expires_at=now + timedelta(hours=24),
     )
@@ -180,8 +194,7 @@ def create_request(
 def test_confirms_registration_creates_active_store_and_credential(
     monkeypatch,
 ):
-    token = "confirmation-token"
-    request = create_request(token=token)
+    request = create_request()
 
     (
         use_case,
@@ -197,14 +210,14 @@ def test_confirms_registration_creates_active_store_and_credential(
         lambda _length: "store-secret-key",
     )
 
-    result = use_case.execute(token)
+    result = use_case.execute(CONFIRMATION_EMAIL, CONFIRMATION_CODE)
 
     assert result.request.status == RegistrationStatus.VERIFIED
     assert result.request.verified_at == now
     assert result.request.store_id == result.store.id
 
     assert result.store.name == "Example Store"
-    assert result.store.email == "store@example.com"
+    assert result.store.email == CONFIRMATION_EMAIL
     assert result.store.phone == "+123456789"
     assert result.store.status == StoreStatus.ACTIVE
     assert store_repository.stores == [result.store]
@@ -222,12 +235,10 @@ def test_confirms_registration_creates_active_store_and_credential(
     assert unit_of_work.transaction_active is False
 
 
-@pytest.mark.parametrize(
-    "token",
-    ["", "   ", "wrong-token"],
-)
-def test_rejects_invalid_confirmation_token(token):
+@pytest.mark.parametrize("code", ["", "   "])
+def test_rejects_empty_confirmation_code_without_transaction(code):
     request = create_request()
+
     (
         use_case,
         _,
@@ -237,30 +248,50 @@ def test_rejects_invalid_confirmation_token(token):
         _,
     ) = create_use_case(request=request)
 
-    expected_message = (
-        "Invalid confirmation token"
-        if not token or not token.strip()
-        else "Invalid or expired confirmation token"
-    )
-
-    with pytest.raises(ValueError, match=expected_message):
-        use_case.execute(token)
+    with pytest.raises(ValueError, match="Invalid confirmation code"):
+        use_case.execute(CONFIRMATION_EMAIL, code)
 
     assert store_repository.stores == []
     assert credential_repository.credentials == []
-    expected_transactions = 0 if not token or not token.strip() else 1
-    assert unit_of_work.transaction_count == expected_transactions
+    assert unit_of_work.transaction_count == 0
 
 
-def test_rejects_expired_confirmation_token():
+def test_rejects_wrong_confirmation_code_and_saves_failed_attempt():
+    request = create_request()
+
+    (
+        use_case,
+        registration_repository,
+        store_repository,
+        credential_repository,
+        unit_of_work,
+        _,
+    ) = create_use_case(request=request)
+
+    with pytest.raises(
+        ValueError,
+        match="Invalid or expired confirmation code",
+    ):
+        use_case.execute(CONFIRMATION_EMAIL, "654321")
+
+    assert registration_repository.request is not None
+    assert registration_repository.request.failed_attempts == 1
+    assert store_repository.stores == []
+    assert credential_repository.credentials == []
+    assert unit_of_work.transaction_count == 1
+    assert unit_of_work.transaction_active is False
+
+
+def test_rejects_expired_confirmation_code():
     now = datetime(2026, 12, 19, 10, 0, tzinfo=UTC)
     request = create_request(
         now=now,
         token_expires_at=now - timedelta(seconds=1),
     )
+
     (
         use_case,
-        _,
+        registration_repository,
         store_repository,
         credential_repository,
         unit_of_work,
@@ -269,10 +300,12 @@ def test_rejects_expired_confirmation_token():
 
     with pytest.raises(
         ValueError,
-        match="Invalid or expired confirmation token",
+        match="Invalid or expired confirmation code",
     ):
-        use_case.execute("confirmation-token")
+        use_case.execute(CONFIRMATION_EMAIL, CONFIRMATION_CODE)
 
+    assert registration_repository.request is not None
+    assert registration_repository.request.failed_attempts == 0
     assert store_repository.stores == []
     assert credential_repository.credentials == []
     assert unit_of_work.transaction_count == 1
@@ -285,6 +318,7 @@ def test_rejects_already_verified_request():
         status=RegistrationStatus.VERIFIED,
         verified_at=now,
     )
+
     (
         use_case,
         _,
@@ -296,9 +330,9 @@ def test_rejects_already_verified_request():
 
     with pytest.raises(
         ValueError,
-        match="Invalid or expired confirmation token",
+        match="Invalid or expired confirmation code",
     ):
-        use_case.execute("confirmation-token")
+        use_case.execute(CONFIRMATION_EMAIL, CONFIRMATION_CODE)
 
     assert store_repository.stores == []
     assert credential_repository.credentials == []
@@ -308,7 +342,7 @@ def test_rejects_email_already_registered():
     request = create_request()
     existing_store = Store.create(
         name="Existing Store",
-        email="store@example.com",
+        email=CONFIRMATION_EMAIL,
     )
     store_repository = FakeStoreRepository()
     store_repository.save(existing_store)
@@ -329,7 +363,7 @@ def test_rejects_email_already_registered():
         ValueError,
         match="Store with this email already exists",
     ):
-        use_case.execute("confirmation-token")
+        use_case.execute(CONFIRMATION_EMAIL, CONFIRMATION_CODE)
 
     assert store_repository.stores == [existing_store]
     assert credential_repository.credentials == []
@@ -337,20 +371,100 @@ def test_rejects_email_already_registered():
 
 def test_rejects_request_with_too_many_failed_attempts():
     request = create_request(failed_attempts=10)
+
     (
         use_case,
-        _,
+        registration_repository,
         store_repository,
         credential_repository,
-        _,
+        unit_of_work,
         _,
     ) = create_use_case(request=request)
 
     with pytest.raises(
         ValueError,
-        match="Invalid or expired confirmation token",
+        match="Invalid or expired confirmation code",
     ):
-        use_case.execute("confirmation-token")
+        use_case.execute(CONFIRMATION_EMAIL, CONFIRMATION_CODE)
 
+    assert registration_repository.request is not None
+    assert registration_repository.request.failed_attempts == 10
     assert store_repository.stores == []
     assert credential_repository.credentials == []
+    assert unit_of_work.transaction_count == 1
+
+
+def test_rejects_registration_when_mark_verified_returns_same_request(
+    monkeypatch,
+):
+    request = create_request()
+
+    monkeypatch.setattr(
+        StoreRegistrationRequest,
+        "mark_verified",
+        lambda self, store_id, now: self,
+    )
+
+    (
+        use_case,
+        registration_repository,
+        store_repository,
+        credential_repository,
+        unit_of_work,
+        _,
+    ) = create_use_case(request=request)
+
+    with pytest.raises(
+        ValueError,
+        match="Registration request cannot be confirmed",
+    ):
+        use_case.execute(CONFIRMATION_EMAIL, CONFIRMATION_CODE)
+
+    assert registration_repository.request is request
+    assert len(store_repository.stores) == 1
+    assert len(credential_repository.credentials) == 1
+    assert unit_of_work.transaction_count == 1
+    assert unit_of_work.transaction_active is False
+
+
+def test_rejects_registration_when_confirmation_result_is_missing(
+    monkeypatch,
+):
+    import application.confirm_store_registration_use_case as confirmation_module
+
+    request = create_request()
+
+    monkeypatch.setattr(
+        confirmation_module,
+        "ConfirmedStoreRegistration",
+        lambda **kwargs: None,
+    )
+
+    (
+        use_case,
+        _,
+        store_repository,
+        credential_repository,
+        unit_of_work,
+        _,
+    ) = create_use_case(request=request)
+
+    with pytest.raises(
+        ValueError,
+        match="Registration request cannot be confirmed",
+    ):
+        use_case.execute(CONFIRMATION_EMAIL, CONFIRMATION_CODE)
+
+    assert len(store_repository.stores) == 1
+    assert len(credential_repository.credentials) == 1
+    assert unit_of_work.transaction_count == 1
+    assert unit_of_work.transaction_active is False
+
+
+def test_default_clock_returns_utc_datetime():
+    from application.confirm_store_registration_use_case import _utc_now
+
+    result = _utc_now()
+
+    assert isinstance(result, datetime)
+    assert result.tzinfo == UTC

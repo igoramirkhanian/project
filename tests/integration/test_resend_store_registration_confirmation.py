@@ -1,4 +1,3 @@
-import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -13,6 +12,9 @@ from domain.store_registration_request import StoreRegistrationRequest
 from infrastructure.fernet_email_payload_cipher import (
     FernetEmailPayloadCipher,
 )
+from infrastructure.hmac_confirmation_challenge_provider import (
+    HmacConfirmationChallengeProvider,
+)
 from infrastructure.sqlite_email_outbox_repository import (
     SQLiteEmailOutboxRepository,
 )
@@ -21,6 +23,19 @@ from infrastructure.sqlite_store_registration_request_repository import (
 )
 from infrastructure.sqlite_store_repository import SQLiteStoreRepository
 from infrastructure.sqlite_unit_of_work import SQLiteUnitOfWork
+
+
+class FixedChallengeProvider:
+    def __init__(self):
+        self.provider = HmacConfirmationChallengeProvider(
+            "test-registration-code-pepper-32-bytes"
+        )
+
+    def generate(self) -> str:
+        return "654321"
+
+    def digest(self, value: str) -> str:
+        return self.provider.digest(value)
 
 
 class FailingEmailOutboxRepository(SQLiteEmailOutboxRepository):
@@ -58,12 +73,13 @@ def create_test_environment(tmp_path, failing_outbox=False):
     cipher = FernetEmailPayloadCipher(Fernet.generate_key().decode("ascii"))
 
     now = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+    challenge_provider = FixedChallengeProvider()
 
     request = StoreRegistrationRequest.create(
         name="Example Store",
         email="store@example.com",
         phone="+123456789",
-        token_hash="old-token-hash",
+        token_hash=challenge_provider.digest("old-code"),
         token_expires_at=now - timedelta(minutes=5),
         expires_at=now + timedelta(hours=12),
     )
@@ -76,9 +92,8 @@ def create_test_environment(tmp_path, failing_outbox=False):
         email_outbox_repository=outbox_repository,
         email_payload_cipher=cipher,
         unit_of_work=unit_of_work,
-        confirmation_base_url="https://example.com/registration/confirm",
+        challenge_provider=challenge_provider,
         clock=lambda: now,
-        token_generator=lambda _: "new-secret-token",
     )
 
     return (
@@ -87,16 +102,18 @@ def create_test_environment(tmp_path, failing_outbox=False):
         sqlite_outbox_repository,
         cipher,
         request,
+        challenge_provider,
     )
 
 
-def test_resend_confirmation_commits_token_and_outbox_together(tmp_path):
+def test_resend_confirmation_commits_code_and_outbox_together(tmp_path):
     (
         use_case,
         registration_repository,
         outbox_repository,
         cipher,
         original_request,
+        challenge_provider,
     ) = create_test_environment(tmp_path)
 
     result = use_case.execute(" STORE@EXAMPLE.COM ")
@@ -110,8 +127,8 @@ def test_resend_confirmation_commits_token_and_outbox_together(tmp_path):
     )
 
     assert updated_request is not None
-    assert updated_request.token_hash == hashlib.sha256(b"new-secret-token").hexdigest()
-    assert updated_request.token_hash != "new-secret-token"
+    assert updated_request.token_hash == challenge_provider.digest("654321")
+    assert updated_request.token_hash != "654321"
     assert updated_request.token_hash != original_request.token_hash
 
     assert len(messages) == 1
@@ -120,12 +137,11 @@ def test_resend_confirmation_commits_token_and_outbox_together(tmp_path):
     payload = json.loads(cipher.decrypt(messages[0].encrypted_payload).decode("utf-8"))
 
     assert payload["to"] == "store@example.com"
-    assert payload["confirmation_url"] == (
-        "https://example.com/registration/confirm#new-secret-token"
-    )
+    assert "654321" in payload["text"]
+    assert "confirmation_url" not in payload
 
 
-def test_resend_confirmation_rolls_back_token_when_outbox_save_fails(
+def test_resend_confirmation_rolls_back_code_when_outbox_save_fails(
     tmp_path,
 ):
     (
@@ -134,6 +150,7 @@ def test_resend_confirmation_rolls_back_token_when_outbox_save_fails(
         outbox_repository,
         _,
         original_request,
+        _,
     ) = create_test_environment(
         tmp_path,
         failing_outbox=True,

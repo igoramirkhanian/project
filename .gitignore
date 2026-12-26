@@ -64,3 +64,15 @@ project.svg
 update_store_request.py
 0
 Документация.docx
+
+# Store registration CLI
+!register_store.py
+
+# Store credential rotation CLI
+!rotate_store_key.py
+!recover_store_credential.py
+
+
+# Store deletion CLI and bootstrap
+!delete_store.py
+!bootstrap_store_deletion.py
