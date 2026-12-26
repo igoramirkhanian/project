@@ -11,6 +11,8 @@ jobs:
   quality:
     name: Python Quality Checks
     runs-on: ubuntu-latest
+    env:
+      EMAIL_ENCRYPTION_KEY: ${{ secrets.EMAIL_ENCRYPTION_KEY }}
 
     steps:
       - name: Checkout repository
