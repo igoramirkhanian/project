@@ -7,6 +7,7 @@ from application.create_store_registration_request_use_case import (
     CreateStoreRegistrationRequestUseCase,
 )
 from domain.email_outbox_message import EmailOutboxMessage
+from domain.store_registration_request import StoreRegistrationRequest
 from infrastructure.hmac_confirmation_challenge_provider import (
     HmacConfirmationChallengeProvider,
 )
@@ -134,5 +135,47 @@ def test_registration_request_and_email_are_rolled_back_together(
         )
 
     assert registration_repository.get_pending_by_email("store@example.com") is None
+    assert email_outbox_repository.get_due(now, 10) == []
+    assert unit_of_work.connection is None
+
+
+def test_expired_request_update_is_rolled_back_when_outbox_save_fails(
+    tmp_path: Path,
+):
+    database_path = tmp_path / "expired_registration_rollback.db"
+    (
+        use_case,
+        registration_repository,
+        email_outbox_repository,
+        unit_of_work,
+        now,
+    ) = create_sqlite_use_case(
+        database_path,
+        fail_outbox=True,
+    )
+
+    expired_request = StoreRegistrationRequest.create(
+        name="Expired Store",
+        email="store@example.com",
+        token_hash="old-token-hash",
+        token_expires_at=now.replace(hour=8),
+        expires_at=now.replace(hour=9),
+    )
+    registration_repository.save(expired_request)
+
+    with pytest.raises(RuntimeError, match="Simulated outbox failure"):
+        use_case.execute(
+            name="Replacement Store",
+            email="store@example.com",
+        )
+
+    restored_request = registration_repository.get_by_id(expired_request.id)
+
+    assert restored_request is not None
+    assert restored_request.status.value == "pending"
+    assert (
+        registration_repository.get_pending_by_email("store@example.com")
+        == restored_request
+    )
     assert email_outbox_repository.get_due(now, 10) == []
     assert unit_of_work.connection is None

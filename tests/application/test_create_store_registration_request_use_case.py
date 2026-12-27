@@ -355,3 +355,128 @@ def test_default_clock_returns_utc_aware_registration_dates():
     assert result.request.token_expires_at.tzinfo is UTC
     assert result.request.expires_at.tzinfo is UTC
     assert before <= outbox_repository.messages[0].created_at <= after
+
+
+def test_expired_pending_request_allows_new_registration():
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=UTC)
+
+    (
+        use_case,
+        registration_repository,
+        _,
+        outbox_repository,
+        _,
+        _,
+        challenge_provider,
+    ) = create_use_case(clock=lambda: now)
+
+    expired_request = StoreRegistrationRequest.create(
+        name="Old Store",
+        email="store@example.com",
+        phone=None,
+        token_hash="old-hash",
+        token_expires_at=now - timedelta(hours=2),
+        expires_at=now - timedelta(hours=1),
+    )
+    registration_repository.save(expired_request)
+
+    result = use_case.execute(
+        name="New Store",
+        email="STORE@EXAMPLE.COM",
+    )
+
+    assert result is not None
+    assert result.request.name == "New Store"
+    assert result.request.email == "store@example.com"
+    assert len(registration_repository.requests) == 2
+    assert registration_repository.requests[0].status.value == "expired"
+    assert registration_repository.requests[1] == result.request
+    assert len(outbox_repository.messages) == 1
+    assert challenge_provider.generated_count == 1
+
+
+def test_multiple_expired_pending_requests_allow_new_registration():
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=UTC)
+
+    (
+        use_case,
+        registration_repository,
+        _,
+        outbox_repository,
+        _,
+        _,
+        _,
+    ) = create_use_case(clock=lambda: now)
+
+    for index in range(2):
+        registration_repository.save(
+            StoreRegistrationRequest.create(
+                name=f"Old Store {index}",
+                email="store@example.com",
+                phone=None,
+                token_hash=f"old-hash-{index}",
+                token_expires_at=now - timedelta(hours=2 + index),
+                expires_at=now - timedelta(hours=1 + index),
+            )
+        )
+
+    result = use_case.execute(
+        name="New Store",
+        email="store@example.com",
+    )
+
+    assert result is not None
+    assert len(registration_repository.requests) == 3
+    assert all(
+        request.status.value == "expired"
+        for request in registration_repository.requests[:2]
+    )
+    assert registration_repository.requests[2] == result.request
+    assert len(outbox_repository.messages) == 1
+
+
+def test_active_pending_request_after_expired_request_still_blocks_registration():
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=UTC)
+
+    (
+        use_case,
+        registration_repository,
+        _,
+        outbox_repository,
+        cipher,
+        _,
+        challenge_provider,
+    ) = create_use_case(clock=lambda: now)
+
+    expired_request = StoreRegistrationRequest.create(
+        name="Expired Store",
+        email="store@example.com",
+        phone=None,
+        token_hash="expired-hash",
+        token_expires_at=now - timedelta(hours=2),
+        expires_at=now - timedelta(hours=1),
+    )
+    active_request = StoreRegistrationRequest.create(
+        name="Active Store",
+        email="store@example.com",
+        phone=None,
+        token_hash="active-hash",
+        token_expires_at=now + timedelta(minutes=30),
+        expires_at=now + timedelta(hours=24),
+    )
+
+    registration_repository.save(expired_request)
+    registration_repository.save(active_request)
+
+    result = use_case.execute(
+        name="Another Store",
+        email="store@example.com",
+    )
+
+    assert result is None
+    assert registration_repository.requests[0].status.value == "expired"
+    assert registration_repository.requests[1] == active_request
+    assert len(registration_repository.requests) == 2
+    assert outbox_repository.messages == []
+    assert cipher.plaintexts == []
+    assert challenge_provider.generated_count == 0
