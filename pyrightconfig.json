@@ -1,6 +1,16 @@
 {
     "exclude": [
         "**/mutants",
-        "**/__pycache__"
+        "**/.mutmut_cache",
+        "**/__pycache__",
+        "**/verify_mutant.py",
+        "**/mutmut_progress.py",
+        "**/mutmut-full.log",
+        "**/setup.cfg.full-mutmut.bak",
+        "**/.pytest_cache",
+        "**/.mypy_cache",
+        "**/.ruff_cache",
+        "**/.hypothesis",
+        "**/htmlcov"
     ]
 }

@@ -1,0 +1,31 @@
+# Runtime dependencies
+click==8.4.2
+cloudpickle==3.1.2
+dask==2026.8.0
+fsspec==2026.6.0
+locket==1.0.0
+numpy==2.5.4
+packaging==26.2
+partd==1.4.2
+pydantic==2.12.5
+PyYAML==6.0.3
+toolz==1.1.0
+typing_extensions==4.16.0
+python-dotenv==1.2.4
+cryptography==51.0.1
+
+# API and testing dependencies
+fastapi==0.143.0
+httpx==0.28.1
+pytest==9.1.1
+pytest-cov==7.1.0
+coverage==7.16.2
+
+# Code quality tools
+ruff==0.17.4
+black==26.10.1
+mypy==1.18.2
+pyright==1.1.414
+bandit==1.9.4
+vulture==2.16
+import-linter==2.16

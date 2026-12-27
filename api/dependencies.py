@@ -24,6 +24,7 @@ from application.get_store_purchases_use_case import GetStorePurchasesUseCase
 from application.initialize_bonus_ledger_use_case import (
     InitializeBonusLedgerUseCase,
 )
+from application.login_store_use_case import LoginStoreUseCase
 from application.record_bonus_calculation_use_case import (
     RecordBonusCalculationUseCase,
 )
@@ -176,6 +177,22 @@ def get_authenticate_store_use_case(
     return AuthenticateStoreUseCase(
         store_repository=provider.store_repository,
         credential_repository=provider.store_credential_repository,
+    )
+
+
+def get_login_store_use_case(
+    request: Request,
+) -> LoginStoreUseCase:
+    provider = get_request_repository_provider(request)
+
+    authenticate_use_case = AuthenticateStoreUseCase(
+        store_repository=provider.store_repository,
+        credential_repository=provider.store_credential_repository,
+    )
+
+    return LoginStoreUseCase(
+        store_repository=provider.store_repository,
+        authenticate_store_use_case=authenticate_use_case,
     )
 
 
