@@ -250,3 +250,7 @@ app.include_router(credential_rotation_router)
 from api.credential_recovery_routes import router as credential_recovery_router
 
 app.include_router(credential_recovery_router)
+
+from api.store_login_routes import router as store_login_router
+
+app.include_router(store_login_router)

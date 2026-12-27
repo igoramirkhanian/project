@@ -334,3 +334,206 @@ def test_main_passes_invalid_code_to_use_case(
     assert calls["confirm"] == [
         (OPERATION_ID, "wrong"),
     ]
+
+
+def test_main_stops_when_existing_request_is_completed(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    prepare_database(tmp_path, monkeypatch)
+
+    request = SimpleNamespace(
+        operation_id=OPERATION_ID,
+        email="shop@example.com",
+        status="completed",
+    )
+
+    calls = install_use_cases(
+        monkeypatch,
+        existing_request=request,
+    )
+
+    install_answers(monkeypatch, "shop@example.com")
+
+    assert delete_store.main() == 0
+    assert calls["confirm"] == []
+    assert "Магазин уже удалён." in capsys.readouterr().out
+
+
+def test_main_rejects_expired_existing_request(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    prepare_database(tmp_path, monkeypatch)
+
+    request = SimpleNamespace(
+        operation_id=OPERATION_ID,
+        email="shop@example.com",
+        status="expired",
+    )
+
+    install_use_cases(
+        monkeypatch,
+        existing_request=request,
+    )
+
+    install_answers(monkeypatch, "shop@example.com")
+
+    assert delete_store.main() == 1
+    assert "Предыдущую операцию нельзя продолжить." in capsys.readouterr().out
+
+
+def test_main_rejects_locked_existing_request(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    prepare_database(tmp_path, monkeypatch)
+
+    request = SimpleNamespace(
+        operation_id=OPERATION_ID,
+        email="shop@example.com",
+        status="locked",
+    )
+
+    install_use_cases(
+        monkeypatch,
+        existing_request=request,
+    )
+
+    install_answers(monkeypatch, "shop@example.com")
+
+    assert delete_store.main() == 1
+    assert "Предыдущую операцию нельзя продолжить." in capsys.readouterr().out
+
+
+def test_main_handles_eof_during_email_input(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    prepare_database(tmp_path, monkeypatch)
+
+    def raise_eof(_prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", raise_eof)
+
+    assert delete_store.main() == 1
+
+    output = capsys.readouterr().out
+    assert "Операция удаления не завершена." in output
+
+
+def test_main_handles_runtime_error_from_database_path(
+    monkeypatch,
+    capsys,
+):
+    def raise_runtime_error():
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(
+        delete_store,
+        "get_purchase_database_path",
+        raise_runtime_error,
+    )
+
+    assert delete_store.main() == 1
+
+    output = capsys.readouterr().out
+    assert "database unavailable" in output
+    assert "Операция удаления не завершена." in output
+
+
+def test_main_stops_when_new_request_is_already_completed(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    prepare_database(tmp_path, monkeypatch)
+
+    request = SimpleNamespace(
+        operation_id=OPERATION_ID,
+        email="shop@example.com",
+        status="completed",
+    )
+
+    install_use_cases(
+        monkeypatch,
+        created_request=request,
+    )
+
+    install_answers(monkeypatch, "shop@example.com")
+
+    assert delete_store.main() == 0
+    assert "Магазин уже удалён." in capsys.readouterr().out
+
+
+def test_main_rejects_new_request_with_expired_status(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    prepare_database(tmp_path, monkeypatch)
+
+    request = SimpleNamespace(
+        operation_id=OPERATION_ID,
+        email="shop@example.com",
+        status="expired",
+    )
+
+    install_use_cases(
+        monkeypatch,
+        created_request=request,
+    )
+
+    install_answers(monkeypatch, "shop@example.com")
+
+    assert delete_store.main() == 1
+    assert "Не удалось создать запрос на удаление." in capsys.readouterr().out
+
+
+def test_main_does_not_run_worker_for_confirmed_request(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    prepare_database(tmp_path, monkeypatch)
+
+    request = SimpleNamespace(
+        operation_id=OPERATION_ID,
+        email="shop@example.com",
+        status="confirmed",
+    )
+
+    calls = install_use_cases(
+        monkeypatch,
+        existing_request=request,
+    )
+
+    worker_calls = []
+
+    def unexpected_worker(*args, **kwargs):
+        worker_calls.append((args, kwargs))
+        raise AssertionError("Worker must not run for confirmed request")
+
+    monkeypatch.setattr(
+        delete_store.subprocess,
+        "run",
+        unexpected_worker,
+    )
+
+    install_answers(
+        monkeypatch,
+        "shop@example.com",
+        "123456",
+    )
+
+    assert delete_store.main() == 0
+    assert worker_calls == []
+    assert calls["confirm"] == [
+        (OPERATION_ID, "123456"),
+    ]
+    assert "Магазин успешно удалён." in capsys.readouterr().out
