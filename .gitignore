@@ -19,6 +19,7 @@
 !tests/**
 
 # Root configuration files
+!login_store.py
 !config.py
 !bootstrap.py
 !bootstrap_email_worker.py
