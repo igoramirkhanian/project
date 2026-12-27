@@ -64,8 +64,20 @@ class CreateStoreRegistrationRequestUseCase:
             if self.store_repository.get_by_email(normalized_email):
                 return None
 
-            if self.registration_repository.get_pending_by_email(normalized_email):
-                return None
+            while True:
+                existing_request = self.registration_repository.get_pending_by_email(
+                    normalized_email
+                )
+
+                if existing_request is None:
+                    break
+
+                expired_request = existing_request.mark_expired(now)
+
+                if expired_request == existing_request:
+                    return None
+
+                self.registration_repository.update(expired_request)
 
             code = self.challenge_provider.generate()
             code_hash = self.challenge_provider.digest(code)
