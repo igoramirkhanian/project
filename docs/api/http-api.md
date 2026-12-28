@@ -548,6 +548,7 @@ X-API-Key: YOUR_STORE_SECRET
 - `POST /stores/registration` — создаёт заявку и инициирует отправку шестизначного кода на email. Ответ: `202 Accepted` с общим сообщением.
 - `POST /stores/registration/confirm` — подтверждает регистрацию по email и коду. Ответ: `200 OK` с полями `credential_id`, `store_id`, `secret_key` и `created_at`.
 - `POST /stores/registration/resend` — инициирует повторную отправку кода. Ответ: `202 Accepted` с общим сообщением.
+- `GET /stores/registration/{request_id}/status` — возвращает текущее состояние заявки по её UUID. Ответ: `200 OK` с полем `status`.
 
 Создание заявки принимает поля `name`, `email` и необязательное `phone`.
 
